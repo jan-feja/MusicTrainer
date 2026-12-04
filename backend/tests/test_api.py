@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -20,6 +21,16 @@ def download(client: TestClient, video_id: str = VIDEO_ID) -> dict:
 
 def test_health(client: TestClient) -> None:
     assert client.get("/api/health").json()["status"] == "ok"
+
+
+@pytest.mark.parametrize(
+    "url", [f"/api/library/{VIDEO_ID}/comments", "/api/feed", "/api/users/alice/history"]
+)
+def test_page_cursors_need_a_time_zone(client: TestClient, url: str) -> None:
+    # without one, it could not be compared with the stored times: the server failed
+    assert client.get(url, params={"before": "2026-01-01T12:00:00"}).status_code == 422
+    assert client.get(url, params={"before": "2026-01-01T12:00:00Z"}).status_code == 200
+    assert client.get(url, params={"before": "2026-01-01T13:00:00+01:00"}).status_code == 200
 
 
 class TestSearch:
