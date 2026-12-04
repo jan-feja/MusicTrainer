@@ -3,11 +3,15 @@
 import itertools
 import threading
 import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 
+from music_trainer.db import Database
 from music_trainer.models import Chord, SearchResult, StemInfo, StemSet, VideoMetadata
 from music_trainer.services.beat_decoding import FRAMES_PER_SECOND, BeatActivations
 from music_trainer.services.beats import BeatTrackingError, analyze_activations
@@ -182,6 +186,25 @@ class FakeChordDetector:
             Chord(start=start, end=end, label="C:maj" if i % 2 == 0 else "G:maj")
             for i, (start, end) in enumerate(itertools.pairwise(bounds))
         ]
+
+
+@contextmanager
+def write_meanwhile(database: Database, table: str, write: Callable[[], object]) -> Iterator[None]:
+    """Runs `write`, another request's, right before the next INSERT into `table`: as when
+    two requests both find a row missing, and both go on to add it."""
+    pending = [write]
+
+    def before_execute(_connection: object, _cursor: object, statement: str, *_: object) -> None:
+        if pending and statement.startswith(f"INSERT INTO {table} "):
+            pending.pop()()
+
+    engine = database._engine
+    event.listen(engine, "before_cursor_execute", before_execute)
+    try:
+        yield
+    finally:
+        event.remove(engine, "before_cursor_execute", before_execute)
+    assert not pending, f"nothing was inserted into {table}"
 
 
 def wait_for_download(client: TestClient, video_id: str, timeout: float = 5.0) -> dict:

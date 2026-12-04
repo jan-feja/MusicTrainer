@@ -11,8 +11,8 @@ from music_trainer.db import Database
 from music_trainer.services.accounts import Accounts
 from music_trainer.services.practice_history import PracticeHistory
 from music_trainer.services.profiles import Profiles
-from tests.conftest import PASSWORD, register
-from tests.fakes import OTHER_VIDEO_ID, VIDEO_ID, wait_for_download
+from tests.conftest import FAST_HASHER, PASSWORD, register
+from tests.fakes import OTHER_VIDEO_ID, VIDEO_ID, wait_for_download, write_meanwhile
 
 
 def download(client: TestClient, video_id: str = VIDEO_ID) -> None:
@@ -108,6 +108,18 @@ class TestFollowing:
 
     def test_cannot_follow_yourself(self, client: TestClient) -> None:
         assert client.put("/api/users/alice/follow").status_code == 422
+
+    def test_following_twice_at_the_same_time(self, tmp_path: Path) -> None:
+        database = Database(tmp_path / "db.sqlite")
+        accounts = Accounts(database, timedelta(days=30), hasher=FAST_HASHER)
+        alice = accounts.register("alice", PASSWORD)
+        accounts.register("bob", PASSWORD)
+        profiles = Profiles(database)
+        bob = profiles.find("bob")
+        assert bob is not None
+        with write_meanwhile(database, "follows", lambda: profiles.follow(alice.id, bob)):
+            assert profiles.follow(alice.id, bob) == "following"
+        assert [user.username for user in profiles.following(alice.id)] == ["bob"]
 
     def test_private_profile(
         self, client: TestClient, bob: TestClient, guest_client: TestClient

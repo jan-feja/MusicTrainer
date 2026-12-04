@@ -10,6 +10,8 @@ from datetime import datetime, timedelta
 
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.sqlite import insert
+from sqlalchemy.orm import Session
 
 from music_trainer.db import Database, FollowRow, LibraryEntryRow, SongRow, UserRow
 from music_trainer.models import (
@@ -104,8 +106,7 @@ class UserLibrary:
     def add(self, user_id: int, video_id: str) -> None:
         """Add the song to the library; nothing happens if it is there already."""
         with self._db.session() as session, session.begin():
-            if session.get(LibraryEntryRow, (user_id, video_id)) is None:
-                session.add(_new_entry(user_id, video_id, self._clock()))
+            _add_entry(session, user_id, video_id, self._clock())
 
     def remove(self, user_id: int, video_id: str) -> bool:
         """Returns False if the song was not in the library."""
@@ -193,10 +194,8 @@ class UserLibrary:
         now = self._clock()
         with self._db.session() as session, session.begin():
             for item in entries:
-                entry = session.get(LibraryEntryRow, (user_id, item.video_id))
-                if entry is None:
-                    entry = _new_entry(user_id, item.video_id, now)
-                    session.add(entry)
+                _add_entry(session, user_id, item.video_id, now)
+                entry = session.get_one(LibraryEntryRow, (user_id, item.video_id))
                 if item.presets and entry.presets_json in (None, "[]"):
                     entry.presets_json = _PRESET_LIST.dump_json(item.presets).decode()
                 if item.settings is not None and entry.settings_json is None:
@@ -215,8 +214,12 @@ class UserLibrary:
         now = self._clock()
         with self._db.session() as session, session.begin():
             song = session.get(SongRow, video_id)
-            if song is None:
-                session.add(SongRow(video_id=video_id, last_guest_use_at=now))
+            if song is None:  # added in one statement: another guest may be adding it too
+                session.execute(
+                    insert(SongRow)
+                    .values(video_id=video_id, last_guest_use_at=now)
+                    .on_conflict_do_nothing()
+                )
             elif song.last_guest_use_at is None or (
                 now - song.last_guest_use_at >= GUEST_USE_RESOLUTION
             ):
@@ -233,12 +236,11 @@ class UserLibrary:
             session.execute(delete(SongRow).where(SongRow.video_id == video_id))
 
 
-def _new_entry(user_id: int, video_id: str, now: datetime) -> LibraryEntryRow:
-    return LibraryEntryRow(
-        user_id=user_id,
-        video_id=video_id,
-        added_at=now,
-        presets_json=None,
-        settings_json=None,
-        starred_at=None,
+def _add_entry(session: Session, user_id: int, video_id: str, now: datetime) -> None:
+    """Add the song to the user's library unless it is there already. In one statement:
+    checking first would let two requests at once both find it missing and both add it."""
+    session.execute(
+        insert(LibraryEntryRow)
+        .values(user_id=user_id, video_id=video_id, added_at=now)
+        .on_conflict_do_nothing()
     )

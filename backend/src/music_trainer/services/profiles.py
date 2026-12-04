@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from sqlalchemy import delete, func, select, update
+from sqlalchemy.dialects.sqlite import insert
 
 from music_trainer.db import Database, FollowRow, UserRow
 from music_trainer.models import (
@@ -94,14 +95,19 @@ class Profiles:
             row = session.get(FollowRow, (follower_id, owner.id))
             if row is None:
                 now = self._clock()
-                row = FollowRow(
-                    follower_id=follower_id,
-                    followed_id=owner.id,
-                    accepted=not owner.is_private,
-                    created_at=now,
-                    accepted_at=None if owner.is_private else now,
+                # in one statement: the same follow sent twice at once would be added twice
+                session.execute(
+                    insert(FollowRow)
+                    .values(
+                        follower_id=follower_id,
+                        followed_id=owner.id,
+                        accepted=not owner.is_private,
+                        created_at=now,
+                        accepted_at=None if owner.is_private else now,
+                    )
+                    .on_conflict_do_nothing()
                 )
-                session.add(row)
+                row = session.get_one(FollowRow, (follower_id, owner.id))
             return "following" if row.accepted else "requested"
 
     def unfollow(self, follower_id: int, followed_id: int) -> bool:

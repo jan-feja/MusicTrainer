@@ -3,15 +3,16 @@
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from music_trainer.config import Settings
 from music_trainer.db import Database, SessionRow
-from music_trainer.services.accounts import Accounts, SessionUser
+from music_trainer.services.accounts import Accounts, SessionUser, UsernameTakenError
 from tests.conftest import FAST_HASHER, PASSWORD, register
-from tests.fakes import VIDEO_ID, wait_for_download
+from tests.fakes import VIDEO_ID, wait_for_download, write_meanwhile
 
 SESSION_COOKIE = "music_trainer_session"
 THIRTY_DAYS = 30 * 24 * 60 * 60  # the default session lifetime, in seconds
@@ -50,6 +51,15 @@ class TestRegister:
         )
         assert response.status_code == 409
         assert "taken" in response.json()["detail"]
+
+    def test_a_name_registered_meanwhile_is_taken(self, tmp_path: Path) -> None:
+        database = Database(tmp_path / "db.sqlite")
+        accounts = Accounts(database, timedelta(days=30), hasher=FAST_HASHER)
+        with (
+            write_meanwhile(database, "users", lambda: accounts.register("Alice", PASSWORD)),
+            pytest.raises(UsernameTakenError),  # not the database's error, a server error
+        ):
+            accounts.register("alice", PASSWORD)
 
     def test_username_and_password_are_checked(self, guest_client: TestClient) -> None:
         for username, password in [

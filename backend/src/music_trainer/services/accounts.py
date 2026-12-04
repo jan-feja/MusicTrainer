@@ -13,6 +13,7 @@ from datetime import UTC, datetime, timedelta
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 
 from music_trainer.db import Database, SessionRow, UserRow
 from music_trainer.models import User
@@ -74,7 +75,10 @@ class Accounts:
                 created_at=self._clock(),
             )
             session.add(row)
-            session.flush()
+            try:
+                session.flush()
+            except IntegrityError as error:  # another request registered it since the check
+                raise UsernameTakenError(username) from error
             return _user(row)
 
     def authenticate(self, username: str, password: str) -> User | None:

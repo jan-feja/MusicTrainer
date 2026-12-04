@@ -3,6 +3,7 @@
 import os
 import time
 from collections.abc import Iterator
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -11,7 +12,11 @@ from fastapi.testclient import TestClient
 
 from music_trainer.app import create_app
 from music_trainer.config import Settings
-from tests.conftest import FAST_HASHER, register
+from music_trainer.db import Database
+from music_trainer.models import GuestImportEntry
+from music_trainer.services.accounts import Accounts
+from music_trainer.services.user_library import UserLibrary
+from tests.conftest import FAST_HASHER, PASSWORD, register
 from tests.fakes import (
     OTHER_VIDEO_ID,
     VIDEO_ID,
@@ -21,6 +26,7 @@ from tests.fakes import (
     FakeYouTubeClient,
     wait_for_beats,
     wait_for_download,
+    write_meanwhile,
 )
 
 PRESET = {
@@ -164,6 +170,40 @@ class TestRemovingSongs:
         cleanup = client.app.state.services.song_cleanup  # type: ignore[attr-defined]
         assert cleanup.sweep() == [VIDEO_ID]
         assert not (library_dir / VIDEO_ID).exists()
+
+
+class TestAtTheSameTime:
+    """Two requests adding the same row at once: both find it missing, both add it."""
+
+    @pytest.fixture
+    def database(self, tmp_path: Path) -> Database:
+        return Database(tmp_path / "db.sqlite")
+
+    @pytest.fixture
+    def user_id(self, database: Database) -> int:
+        accounts = Accounts(database, timedelta(days=30), hasher=FAST_HASHER)
+        return accounts.register("alice", PASSWORD).id
+
+    def test_adding_a_song(self, database: Database, user_id: int) -> None:
+        library = UserLibrary(database)
+        with write_meanwhile(database, "library_entries", lambda: library.add(user_id, VIDEO_ID)):
+            library.add(user_id, VIDEO_ID)
+        assert library.video_ids(user_id) == [VIDEO_ID]
+
+    def test_moving_a_guest_library_in(self, database: Database, user_id: int) -> None:
+        library = UserLibrary(database)
+        guest_song = GuestImportEntry.model_validate({"videoId": VIDEO_ID, "presets": [PRESET]})
+        with write_meanwhile(database, "library_entries", lambda: library.add(user_id, VIDEO_ID)):
+            library.import_guest(user_id, [guest_song])
+        assert library.video_ids(user_id) == [VIDEO_ID]
+        presets = library.read_presets(user_id, VIDEO_ID)
+        assert [preset.name for preset in presets or []] == ["Verse"]
+
+    def test_a_guest_opening_a_song(self, database: Database) -> None:
+        library = UserLibrary(database)
+        with write_meanwhile(database, "songs", lambda: library.touch_guest_use(VIDEO_ID)):
+            library.touch_guest_use(VIDEO_ID)
+        assert library.last_guest_use(VIDEO_ID) is not None
 
 
 @pytest.fixture
