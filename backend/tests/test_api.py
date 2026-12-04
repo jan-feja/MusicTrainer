@@ -1,9 +1,12 @@
 """HTTP API, end to end with a fake YouTube client."""
 
+from pathlib import Path
+
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from music_trainer.config import Settings
+from music_trainer.services.library import Library
 from tests.conftest import register
 from tests.fakes import FAKE_MEDIA, OTHER_VIDEO_ID, VIDEO_ID, FakeYouTubeClient, wait_for_download
 from tests.test_audio import read_wav, requires_ffmpeg, write_sine_wav
@@ -103,6 +106,20 @@ class TestDownloads:
         assert client.get("/api/me/library").json() == []
 
         fake_youtube.error = None
+        assert download(client)["status"] == "completed"
+
+    def test_download_fails_if_its_folder_cannot_be_made(
+        self, client: TestClient, library_dir: Path
+    ) -> None:
+        # something in the way of the download's folder (on Windows: a leftover still open)
+        staging = library_dir / Library.STAGING_DIR / VIDEO_ID
+        staging.parent.mkdir(parents=True, exist_ok=True)
+        staging.write_bytes(b"in the way")
+        job = download(client)  # used to stay "downloading" for good
+        assert job["status"] == "failed"
+        assert job["error"] is not None
+
+        staging.unlink()
         assert download(client)["status"] == "completed"
 
     def test_already_downloaded_video_completes_at_once(self, client: TestClient) -> None:
