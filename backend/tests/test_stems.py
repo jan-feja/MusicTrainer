@@ -2,6 +2,9 @@
 
 import json
 import subprocess
+import threading
+import time
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -9,6 +12,9 @@ from fastapi.testclient import TestClient
 
 from music_trainer.app import create_app
 from music_trainer.config import Settings
+from music_trainer.models import AnalysisStatus, StemInfo, StemSeparationState, StemSet
+from music_trainer.services.library import Library
+from music_trainer.services.stem_separation import StemSeparationManager
 from music_trainer.services.stem_worker import PROGRESS_PREFIX, RESULT_PREFIX
 from music_trainer.services.stems import DemucsSeparator, StemSeparationError
 from tests.fakes import (
@@ -22,6 +28,7 @@ from tests.fakes import (
     wait_for_download,
     wait_for_stems,
 )
+from tests.test_library import add_video
 
 STEMS_URL = f"/api/library/{VIDEO_ID}/stems"
 
@@ -198,6 +205,104 @@ def test_new_downloads_are_separated(
     with TestClient(app) as client:
         download(client)
         assert wait_for_stems(client, VIDEO_ID)["status"] == "completed"
+
+
+class GatedSeparator:
+    """Each separation waits until the test opens its gate. stop() stops the separations in
+    progress, as killing their worker processes does, and not the ones that start later."""
+
+    model = "fake"
+
+    def __init__(self, *video_ids: str) -> None:
+        self.gates = {video_id: threading.Event() for video_id in video_ids}
+        self.started = {video_id: threading.Event() for video_id in video_ids}
+        self._stopped = {video_id: threading.Event() for video_id in video_ids}
+        self._running: set[str] = set()
+        self._lock = threading.Lock()
+
+    def separate(self, media_path: Path, out_dir: Path, on_progress: object) -> StemSet:
+        video_id = media_path.parent.name
+        with self._lock:
+            self._running.add(video_id)
+        self.started[video_id].set()
+        stopped = self._stopped[video_id]
+        deadline = time.monotonic() + 10
+        try:
+            while not (self.gates[video_id].wait(timeout=0.01) or stopped.is_set()):
+                if time.monotonic() > deadline:
+                    raise StemSeparationError("The test never opened the gate")
+            if stopped.is_set():  # gate open or not: the process is gone
+                raise StemSeparationError("Separation was stopped")
+        finally:
+            with self._lock:
+                self._running.discard(video_id)
+        for name in FAKE_STEM_NAMES:
+            (out_dir / f"{name}.flac").write_bytes(FAKE_FLAC)
+        stems = [StemInfo(name=name, file=f"{name}.flac", rms=0.1) for name in FAKE_STEM_NAMES]
+        return StemSet(model=self.model, sample_rate=44100, duration=19, stems=stems)
+
+    def stop(self) -> None:
+        with self._lock:
+            for video_id in self._running:
+                self._stopped[video_id].set()
+
+
+class SwitchAfterRelease:
+    """Stands in for a lock: right after the thread that made it next lets go of it, runs
+    `meanwhile` (once), as if the other threads ran then."""
+
+    def __init__(self, lock: threading.Lock, meanwhile: Callable[[], None]) -> None:
+        self._lock = lock
+        self._thread = threading.current_thread()
+        self._meanwhile: Callable[[], None] | None = meanwhile
+
+    def __enter__(self) -> None:
+        self._lock.acquire()
+
+    def __exit__(self, *_exception: object) -> None:
+        self._lock.release()
+        if self._meanwhile is not None and threading.current_thread() is self._thread:
+            meanwhile, self._meanwhile = self._meanwhile, None
+            meanwhile()
+
+
+def wait_until_separated(
+    manager: StemSeparationManager, video_id: str, timeout: float = 5.0
+) -> StemSeparationState:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        state = manager.get_state(video_id)
+        if not state.status.is_active:
+            return state
+        time.sleep(0.02)
+    raise AssertionError(f"stem separation of {video_id} did not finish within {timeout} s")
+
+
+def test_forgetting_a_song_as_it_finishes_does_not_stop_the_next(tmp_path: Path) -> None:
+    """forget() stops the separator only while it still separates the forgotten song: had the
+    song finished as forget() let go of its lock, the next song's separation was stopped."""
+    library = Library(tmp_path / "library")
+    for video_id in (VIDEO_ID, OTHER_VIDEO_ID):
+        add_video(library, video_id)
+    separator = GatedSeparator(VIDEO_ID, OTHER_VIDEO_ID)
+    manager = StemSeparationManager(separator, library)
+    try:
+        manager.start(VIDEO_ID)
+        assert separator.started[VIDEO_ID].wait(timeout=5)
+        manager.start(OTHER_VIDEO_ID)  # waits in the queue
+
+        def the_song_finishes_and_the_next_starts() -> None:
+            separator.gates[VIDEO_ID].set()
+            assert separator.started[OTHER_VIDEO_ID].wait(timeout=5)
+
+        lock = SwitchAfterRelease(manager._lock, the_song_finishes_and_the_next_starts)
+        manager._lock = lock  # type: ignore[assignment]
+        manager.forget(VIDEO_ID)  # e.g. the song was deleted
+
+        separator.gates[OTHER_VIDEO_ID].set()
+        assert wait_until_separated(manager, OTHER_VIDEO_ID).status is AnalysisStatus.COMPLETED
+    finally:
+        manager.shutdown()
 
 
 class TestStemsOnDisk:

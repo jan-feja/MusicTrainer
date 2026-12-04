@@ -1,9 +1,13 @@
 """HTTP API, end to end with a fake YouTube client."""
 
+from pathlib import Path
+
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from music_trainer.config import Settings
+from music_trainer.services.library import Library
 from tests.conftest import register
 from tests.fakes import FAKE_MEDIA, OTHER_VIDEO_ID, VIDEO_ID, FakeYouTubeClient, wait_for_download
 from tests.test_audio import read_wav, requires_ffmpeg, write_sine_wav
@@ -17,6 +21,16 @@ def download(client: TestClient, video_id: str = VIDEO_ID) -> dict:
 
 def test_health(client: TestClient) -> None:
     assert client.get("/api/health").json()["status"] == "ok"
+
+
+@pytest.mark.parametrize(
+    "url", [f"/api/library/{VIDEO_ID}/comments", "/api/feed", "/api/users/alice/history"]
+)
+def test_page_cursors_need_a_time_zone(client: TestClient, url: str) -> None:
+    # without one, it could not be compared with the stored times: the server failed
+    assert client.get(url, params={"before": "2026-01-01T12:00:00"}).status_code == 422
+    assert client.get(url, params={"before": "2026-01-01T12:00:00Z"}).status_code == 200
+    assert client.get(url, params={"before": "2026-01-01T13:00:00+01:00"}).status_code == 200
 
 
 class TestSearch:
@@ -103,6 +117,20 @@ class TestDownloads:
         assert client.get("/api/me/library").json() == []
 
         fake_youtube.error = None
+        assert download(client)["status"] == "completed"
+
+    def test_download_fails_if_its_folder_cannot_be_made(
+        self, client: TestClient, library_dir: Path
+    ) -> None:
+        # something in the way of the download's folder (on Windows: a leftover still open)
+        staging = library_dir / Library.STAGING_DIR / VIDEO_ID
+        staging.parent.mkdir(parents=True, exist_ok=True)
+        staging.write_bytes(b"in the way")
+        job = download(client)  # used to stay "downloading" for good
+        assert job["status"] == "failed"
+        assert job["error"] is not None
+
+        staging.unlink()
         assert download(client)["status"] == "completed"
 
     def test_already_downloaded_video_completes_at_once(self, client: TestClient) -> None:

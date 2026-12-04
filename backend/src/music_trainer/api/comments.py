@@ -4,10 +4,10 @@ Everyone can read them; writing needs an account, and only the author can delete
 a comment. A private profile's comments show here too (but not in the everyone feed).
 """
 
-from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
+from pydantic import AwareDatetime
 
 from music_trainer.api.dependencies import (
     CommentsDependency,
@@ -26,7 +26,8 @@ def list_comments(
     comments: CommentsDependency,
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
     before: Annotated[
-        datetime | None, Query(description="`createdAt` of the last comment of the previous page")
+        AwareDatetime | None,
+        Query(description="`createdAt` of the last comment of the previous page"),
     ] = None,
 ) -> list[Comment]:
     """Newest first."""

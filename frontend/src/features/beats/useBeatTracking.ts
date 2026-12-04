@@ -29,6 +29,14 @@ function isRunning(state: BeatTrackingState): boolean {
   return state.status === 'queued' || state.status === 'analyzing'
 }
 
+/**
+ * Starts a failed detection again. Without `force`, which needs an account: the server
+ * runs a detection that failed again anyway.
+ */
+export function restartDetection(videoId: string): Promise<BeatTrackingState> {
+  return api.detectBeats(videoId)
+}
+
 /** Fixes that change nothing are no fixes. */
 function meaningfulHints(hints: BeatGridHints | null | undefined): BeatGridHints | null {
   if (!hints) return null
@@ -110,7 +118,7 @@ export function useBeatTracking(
   const retry = () => {
     setRequestError(null)
     if (state?.status === 'failed') {
-      api.detectBeats(videoId, { force: true }).then(
+      restartDetection(videoId).then(
         (restarted) => {
           setState(restarted)
           setAttempt((count) => count + 1)

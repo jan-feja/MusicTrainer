@@ -1,9 +1,9 @@
 """/api/feed: what people practiced lately, one entry per user, song and day."""
 
-from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, status
+from pydantic import AwareDatetime
 
 from music_trainer.api.dependencies import OptionalUser, PracticeHistoryDependency
 from music_trainer.models import FeedEntry
@@ -22,7 +22,7 @@ def get_feed(
     ] = "everyone",
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
     before: Annotated[
-        datetime | None, Query(description="`lastAt` of the last entry of the previous page")
+        AwareDatetime | None, Query(description="`lastAt` of the last entry of the previous page")
     ] = None,
 ) -> list[FeedEntry]:
     if scope == "following" and viewer is None:

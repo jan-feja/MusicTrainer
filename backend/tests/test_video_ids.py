@@ -34,6 +34,7 @@ def test_video_id_from_url_accepts_youtube_links(text: str) -> None:
         "https://www.youtube.com/watch?v=tooShort",
         "https://www.youtube.com/channel/UC4QobU6STFB0P71PMvOGN5A",
         "https://youtube.com.evil.example/watch?v=jNQXAC9IVRw",
+        "https://www.youtube.com/watch?v=jNQXAC9IVRw%0A",  # a newline after the ID
     ],
 )
 def test_video_id_from_url_rejects_other_text(text: str) -> None:
@@ -46,7 +47,9 @@ def test_valid_ids(value: str) -> None:
     assert require_valid_video_id(value) == value
 
 
-@pytest.mark.parametrize("value", ["", "short", "jNQXAC9IVRw1", "../../etc/pa", "jNQXAC9IVR/"])
+@pytest.mark.parametrize(
+    "value", ["", "short", "jNQXAC9IVRw1", "../../etc/pa", "jNQXAC9IVR/", "jNQXAC9IVRw\n"]
+)
 def test_invalid_ids(value: str) -> None:
     assert not is_valid_video_id(value)
     with pytest.raises(InvalidVideoIdError):

@@ -95,8 +95,8 @@ class DownloadManager:
 
     def _run(self, job: _Job) -> None:
         self._update(job, status=DownloadStatus.DOWNLOADING)
-        staging_dir = self._library.create_staging_dir(job.video_id)
         try:
+            staging_dir = self._library.create_staging_dir(job.video_id)
             metadata = self._youtube.download(
                 job.video_id, staging_dir, lambda progress: self._on_progress(job, progress)
             )

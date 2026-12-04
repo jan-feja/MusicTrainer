@@ -1,5 +1,7 @@
 """/api/auth: registering, logging in and out, and managing the account."""
 
+from collections.abc import Awaitable, Callable
+
 from fastapi import APIRouter, HTTPException, Request, Response, status
 
 from music_trainer.api.dependencies import (
@@ -10,6 +12,8 @@ from music_trainer.api.dependencies import (
     SettingsDependency,
     SongCleanupDependency,
     UserLibraryDependency,
+    extended_session_token,
+    get_settings,
     session_token,
 )
 from music_trainer.config import Settings
@@ -115,6 +119,28 @@ def delete_account(
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     _log_out(response, settings)
     return response
+
+
+async def resend_extended_session_cookie(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """Middleware: a request that extended its login session sends the cookie again, with
+    the new lifetime; the browser would drop the old cookie when its lifetime runs out.
+
+    A middleware, not the dependency that finds the user: many routes return a response of
+    their own, which leaves out cookies set on the one FastAPI hands to dependencies.
+    """
+    response = await call_next(request)
+    token = extended_session_token(request)
+    if token is not None and not _sets_session_cookie(response):  # e.g. deleting the account
+        _log_in(response, token, get_settings(request))
+    return response
+
+
+def _sets_session_cookie(response: Response) -> bool:
+    return any(
+        cookie.startswith(f"{SESSION_COOKIE}=") for cookie in response.headers.getlist("set-cookie")
+    )
 
 
 def _log_in(response: Response, token: str, settings: Settings) -> None:

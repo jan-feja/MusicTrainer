@@ -125,6 +125,7 @@ def create_app(
         database.close()
 
     app = FastAPI(title="Music Trainer", version=__version__, lifespan=lifespan)
+    app.middleware("http")(auth.resend_extended_session_cookie)
     app.state.services = Services(
         settings,
         video_library,

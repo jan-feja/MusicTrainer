@@ -6,10 +6,10 @@ owner and accepted followers (403 for others); the profile itself (username,
 description, counts) is open to everyone.
 """
 
-from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
+from pydantic import AwareDatetime
 
 from music_trainer.api.dependencies import (
     LibraryDependency,
@@ -134,7 +134,7 @@ def get_history(
     history: PracticeHistoryDependency,
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 30,
     before: Annotated[
-        datetime | None, Query(description="`lastAt` of the last entry of the previous page")
+        AwareDatetime | None, Query(description="`lastAt` of the last entry of the previous page")
     ] = None,
 ) -> list[PracticeEntry]:
     """What the user practiced: one entry per song and day, newest first."""

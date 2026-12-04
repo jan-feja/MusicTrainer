@@ -244,6 +244,19 @@ class TestBeatsApi:
         client.post(f"/api/library/{VIDEO_ID}/beats")
         assert wait_for_beats(client, VIDEO_ID)["status"] == "completed"
 
+    def test_guests_can_retry_a_failed_detection(
+        self, client: TestClient, guest_client: TestClient, fake_beat_tracker: FakeBeatTracker
+    ) -> None:
+        fake_beat_tracker.error = "model download failed"
+        download(client)
+        assert wait_for_beats(guest_client, VIDEO_ID)["status"] == "failed"
+
+        fake_beat_tracker.error = None
+        url = f"/api/library/{VIDEO_ID}/beats"
+        assert guest_client.post(url, params={"force": True}).status_code == 401
+        assert guest_client.post(url).status_code == 202  # what the player's Retry sends
+        assert wait_for_beats(guest_client, VIDEO_ID)["status"] == "completed"
+
     def test_deleting_the_video_removes_its_beats(
         self, client: TestClient, fake_beat_tracker: FakeBeatTracker
     ) -> None:

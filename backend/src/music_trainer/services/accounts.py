@@ -7,11 +7,13 @@ the database keeps only its SHA-256 hash, so a copy of the database logs no one 
 import hashlib
 import secrets
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 
 from music_trainer.db import Database, SessionRow, UserRow
 from music_trainer.models import User
@@ -33,6 +35,16 @@ class WrongPasswordError(AccountError):
 
 def utc_now() -> datetime:
     return datetime.now(UTC)
+
+
+@dataclass(frozen=True)
+class SessionUser:
+    """Who a session token logs in."""
+
+    user: User
+    extended: bool
+    """Using the session extended it: the browser needs the cookie again with the new
+    lifetime, or it drops the cookie when the old one runs out."""
 
 
 class Accounts:
@@ -63,7 +75,10 @@ class Accounts:
                 created_at=self._clock(),
             )
             session.add(row)
-            session.flush()
+            try:
+                session.flush()
+            except IntegrityError as error:  # another request registered it since the check
+                raise UsernameTakenError(username) from error
             return _user(row)
 
     def authenticate(self, username: str, password: str) -> User | None:
@@ -117,8 +132,8 @@ class Accounts:
             )
         return token
 
-    def user_for_token(self, token: str) -> User | None:
-        """The logged-in user, or None if the token is unknown or has expired.
+    def user_for_token(self, token: str) -> SessionUser | None:
+        """Who the token logs in, or None if the token is unknown or has expired.
 
         A session in use is extended once half its lifetime has passed.
         """
@@ -127,10 +142,11 @@ class Accounts:
             row = session.get(SessionRow, _hash_token(token))
             if row is None or row.expires_at <= now:
                 return None
-            if row.expires_at - now < self._session_lifetime / 2:
+            extended = row.expires_at - now < self._session_lifetime / 2
+            if extended:
                 row.expires_at = now + self._session_lifetime
             user = session.get(UserRow, row.user_id)
-            return _user(user) if user else None
+            return SessionUser(_user(user), extended) if user else None
 
     def end_session(self, token: str) -> None:
         with self._db.session() as session, session.begin():
