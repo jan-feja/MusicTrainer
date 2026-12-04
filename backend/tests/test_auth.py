@@ -5,16 +5,32 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
-from music_trainer.db import Database
-from music_trainer.services.accounts import Accounts
+from music_trainer.config import Settings
+from music_trainer.db import Database, SessionRow
+from music_trainer.services.accounts import Accounts, SessionUser
 from tests.conftest import FAST_HASHER, PASSWORD, register
 from tests.fakes import VIDEO_ID, wait_for_download
+
+SESSION_COOKIE = "music_trainer_session"
+THIRTY_DAYS = 30 * 24 * 60 * 60  # the default session lifetime, in seconds
 
 
 def login(client: TestClient, username: str, password: str = PASSWORD) -> int:
     response = client.post("/api/auth/login", json={"username": username, "password": password})
     return response.status_code
+
+
+def age_sessions(settings: Settings, by: timedelta) -> None:
+    """Move every login session's end `by` closer, as if that much time had passed."""
+    database = Database(settings.database_path)
+    try:
+        with database.session() as session, session.begin():
+            for row in session.scalars(select(SessionRow)):
+                row.expires_at -= by
+    finally:
+        database.close()
 
 
 class TestRegister:
@@ -127,10 +143,43 @@ class TestSessions:
         user = accounts.register("alice", PASSWORD)
         token = accounts.create_session(user.id)
 
+        assert accounts.user_for_token(token) == SessionUser(user, extended=False)
         now += timedelta(days=20)
-        assert accounts.user_for_token(token) == user  # extended to day 50
+        assert accounts.user_for_token(token) == SessionUser(user, extended=True)  # to day 50
         now += timedelta(days=29)
-        assert accounts.user_for_token(token) == user
+        assert accounts.user_for_token(token) == SessionUser(user, extended=True)  # to day 79
         now += timedelta(days=31)
         assert accounts.user_for_token(token) is None
         assert accounts.user_for_token("made up") is None
+
+    def test_a_session_extended_by_use_sends_its_cookie_again(
+        self, client: TestClient, settings: Settings
+    ) -> None:
+        token = client.cookies[SESSION_COOKIE]
+        assert "set-cookie" not in client.get("/api/auth/me").headers  # nothing to extend yet
+
+        age_sessions(settings, timedelta(days=20))
+        response = client.get("/api/auth/me")
+        assert response.json()["username"] == "alice"
+        # else the browser drops the cookie 30 days after logging in, used or not
+        cookie = response.headers["set-cookie"]
+        assert cookie.startswith(f"{SESSION_COOKIE}={token};")
+        assert f"max-age={THIRTY_DAYS}" in cookie.lower()
+        assert "set-cookie" not in client.get("/api/auth/me").headers  # extended already
+
+    def test_routes_that_make_their_own_response_send_it_too(
+        self, client: TestClient, settings: Settings
+    ) -> None:
+        age_sessions(settings, timedelta(days=20))
+        response = client.post("/api/me/notifications/seen")
+        assert response.status_code == 204
+        assert f"max-age={THIRTY_DAYS}" in response.headers["set-cookie"].lower()
+
+    def test_deleting_the_account_does_not_send_it_back(
+        self, client: TestClient, settings: Settings
+    ) -> None:
+        age_sessions(settings, timedelta(days=20))
+        response = client.request("DELETE", "/api/auth/account", json={"password": PASSWORD})
+        assert response.status_code == 204
+        [cookie] = response.headers.get_list("set-cookie")
+        assert "max-age=0" in cookie.lower()  # only the one deleting it

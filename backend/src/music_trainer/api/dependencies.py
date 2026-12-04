@@ -103,10 +103,20 @@ def session_token(request: Request) -> str | None:
     return request.cookies.get(SESSION_COOKIE)
 
 
+def extended_session_token(request: Request) -> str | None:
+    """The token of the login session this request extended, if it did."""
+    return getattr(request.state, "extended_session", None)
+
+
 def get_optional_user(request: Request) -> User | None:
     """The logged-in user, or None for a guest."""
     token = session_token(request)
-    return get_accounts(request).user_for_token(token) if token else None
+    found = get_accounts(request).user_for_token(token) if token else None
+    if found is None:
+        return None
+    if found.extended:  # the response sends the cookie again (see auth.py)
+        request.state.extended_session = token
+    return found.user
 
 
 def get_required_user(user: Annotated[User | None, Depends(get_optional_user)]) -> User:
