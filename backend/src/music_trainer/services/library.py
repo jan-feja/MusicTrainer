@@ -46,7 +46,7 @@ _GRID_KEY_RE = re.compile(GRID_KEY_PATTERN)
 
 def require_grid_key(grid: str) -> str:
     """A beat grid key as made by chords.beat_grid_key (it becomes part of a file name)."""
-    if _GRID_KEY_RE.match(grid) is None:
+    if _GRID_KEY_RE.fullmatch(grid) is None:  # match would allow a newline at the end
         raise ValueError(f"Invalid beat grid key: {grid!r}")
     return grid
 

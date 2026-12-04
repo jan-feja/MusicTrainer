@@ -11,7 +11,12 @@ from music_trainer.models import (
     VideoMetadata,
 )
 from music_trainer.services.beat_decoding import BeatActivations
-from music_trainer.services.library import Library, LibraryError, VideoNotInLibraryError
+from music_trainer.services.library import (
+    Library,
+    LibraryError,
+    VideoNotInLibraryError,
+    require_grid_key,
+)
 from music_trainer.video_ids import InvalidVideoIdError, watch_url
 
 VIDEO_ID = "jNQXAC9IVRw"
@@ -108,6 +113,13 @@ def test_invalid_ids_are_rejected(library: Library) -> None:
         library.get_video("../outside!")
     with pytest.raises(InvalidVideoIdError):
         library.create_staging_dir("..")
+
+
+@pytest.mark.parametrize("grid", ["0123456789ABCDEF", "0123456789abcde", "0123456789abcdef\n"])
+def test_invalid_grid_keys_are_rejected(grid: str) -> None:
+    assert require_grid_key("0123456789abcdef") == "0123456789abcdef"
+    with pytest.raises(ValueError, match="Invalid beat grid key"):
+        require_grid_key(grid)  # it becomes part of a file name
 
 
 def test_clear_staging(library: Library) -> None:

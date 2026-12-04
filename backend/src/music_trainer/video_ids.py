@@ -24,7 +24,8 @@ class InvalidVideoIdError(ValueError):
 
 
 def is_valid_video_id(value: str) -> bool:
-    return _VIDEO_ID_RE.match(value) is not None
+    # fullmatch: with match, `$` also matches before a newline at the end
+    return _VIDEO_ID_RE.fullmatch(value) is not None
 
 
 def require_valid_video_id(value: str) -> str:
