@@ -92,9 +92,10 @@ class StemSeparationManager:
             job.cancelled = True
             if job in self._queue:
                 self._queue.remove(job)
-            running = job is self._running
-        if running:
-            self._separator.stop()
+            if job is self._running:
+                # with the lock held: the separator stops whatever it separates, and once the
+                # lock is free, that could be the next song
+                self._separator.stop()
 
     def shutdown(self) -> None:
         self._executor.shutdown(wait=False, cancel_futures=True)
