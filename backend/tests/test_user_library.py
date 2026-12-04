@@ -1,5 +1,6 @@
 """Users' own libraries, guests, and deleting songs nobody has."""
 
+import os
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -141,6 +142,28 @@ class TestRemovingSongs:
         guest_client.get(f"/api/library/{VIDEO_ID}")  # a guest opens it
         client.delete(f"/api/me/library/{VIDEO_ID}")
         assert (library_dir / VIDEO_ID).is_dir()
+
+    def test_song_that_cannot_be_deleted_yet_is_deleted_by_a_later_sweep(
+        self, client: TestClient, library_dir: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        download(client)
+        unlink = os.unlink
+
+        def unlink_unless_open(path: str, *args: object, **kwargs: object) -> None:
+            # as on Windows while the video plays somewhere: an open file cannot be deleted
+            if os.path.basename(path) == "video.mp4":
+                raise PermissionError(13, "The file is being used by another process", path)
+            unlink(path, *args, **kwargs)
+
+        monkeypatch.setattr(os, "unlink", unlink_unless_open)
+        monkeypatch.setattr("music_trainer.services.library.DELETE_RETRY_SECONDS", 0)
+        assert client.delete(f"/api/me/library/{VIDEO_ID}").status_code == 204
+        assert (library_dir / VIDEO_ID).is_dir()
+
+        monkeypatch.undo()  # the video was closed
+        cleanup = client.app.state.services.song_cleanup  # type: ignore[attr-defined]
+        assert cleanup.sweep() == [VIDEO_ID]
+        assert not (library_dir / VIDEO_ID).exists()
 
 
 @pytest.fixture

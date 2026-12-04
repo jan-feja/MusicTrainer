@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import numpy as np
@@ -10,7 +11,7 @@ from music_trainer.models import (
     VideoMetadata,
 )
 from music_trainer.services.beat_decoding import BeatActivations
-from music_trainer.services.library import Library, VideoNotInLibraryError
+from music_trainer.services.library import Library, LibraryError, VideoNotInLibraryError
 from music_trainer.video_ids import InvalidVideoIdError, watch_url
 
 VIDEO_ID = "jNQXAC9IVRw"
@@ -66,6 +67,32 @@ def test_delete_video(library: Library) -> None:
     assert library.delete_video(VIDEO_ID) is True
     assert not library.contains(VIDEO_ID)
     assert library.delete_video(VIDEO_ID) is False
+
+
+def test_a_video_that_cannot_be_deleted_yet_stays_listed(
+    library: Library, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    add_video(library)
+    (library.root / VIDEO_ID / "analysis.json").write_text("{}")
+    unlink = os.unlink
+
+    def unlink_unless_open(path: str, *args: object, **kwargs: object) -> None:
+        # as on Windows while the video plays somewhere: an open file cannot be deleted
+        if os.path.basename(path) == "video.mp4":
+            raise PermissionError(13, "The file is being used by another process", path)
+        unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "unlink", unlink_unless_open)
+    monkeypatch.setattr("music_trainer.services.library.DELETE_RETRY_SECONDS", 0)
+    with pytest.raises(LibraryError):
+        library.delete_video(VIDEO_ID)
+    # still listed: the cleanup only finds listed videos to try again
+    assert library.contains(VIDEO_ID)
+    assert [video.video_id for video in library.list_videos()] == [VIDEO_ID]
+
+    monkeypatch.undo()
+    assert library.delete_video(VIDEO_ID) is True
+    assert not (library.root / VIDEO_ID).exists()
 
 
 def test_media_path_never_leaves_video_folder(library: Library) -> None:

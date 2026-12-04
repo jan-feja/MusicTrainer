@@ -210,12 +210,23 @@ class Library:
         shutil.rmtree(self._video_dir(video_id) / self.STEMS_STAGING_DIR, ignore_errors=True)
 
     def delete_video(self, video_id: str) -> bool:
-        """Delete the video's folder. Returns False if there was nothing to delete."""
+        """Delete the video's folder. Returns False if there was nothing to delete.
+
+        meta.json goes last: while a file cannot be deleted, the video stays in the library,
+        where the cleanup finds it to try again (a folder without it would be left for good).
+        """
         folder = self._video_dir(video_id)
         if not folder.exists():
             return False
         for attempt in range(DELETE_ATTEMPTS):
             try:
+                for entry in folder.iterdir():
+                    if entry.name == self.METADATA_FILE:
+                        continue
+                    if entry.is_dir() and not entry.is_symlink():
+                        shutil.rmtree(entry)
+                    else:
+                        entry.unlink()
                 shutil.rmtree(folder)
                 return True
             except OSError as error:
