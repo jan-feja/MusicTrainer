@@ -133,6 +133,31 @@ The chord lane shows estimated chords aligned with the beat grid. Corrections
 to the grid can trigger a new chord analysis. Chord names are estimates, not a
 guaranteed transcription.
 
+### Tab: the notes of a stem
+
+Once the song is separated, switch **Tab** on (the row under **Stems**) and
+choose the stem and the method. The stem is transcribed on the server the first
+time (seconds to a minute) and kept with the song. A lane under the timeline
+shows the notes: for guitar a tab with one line per string (high e on top) and
+the fret numbers, for bass four strings, for other stems a piano roll. Each
+note's bar is as long as it rings, the notes playing now are lit, and fainter
+notes are the ones the model was less sure of. Zoom in to read the frets; the
+lane follows the timeline's zoom, loop and playhead, also with the stems off.
+
+Methods, to compare on your songs:
+
+- **Guitab** (guitar only, the default): hears which string and fret plays each
+  note; best in our tests.
+- **Basic Pitch**: any pitched stem; strings and frets are chosen by a
+  fingering search.
+- **MuScriptor** and **MuScriptor (whole song)**: a large model that needs a
+  setup on the server (a Hugging Face login); slow without a GPU.
+
+**Guitar Pro** and **MIDI** download the notes with their bars on your beat
+grid, so fix the grid first (½× / 2×, bar starts). **Again** transcribes once
+more (needs an account). The tab is a draft to check by ear: wrong notes are
+common, especially where other instruments bleed into the stem.
+
 ### Save a practice preset
 
 Presets store a practice setup for a song, including the loop or whole song,
@@ -214,6 +239,9 @@ The retention period is configurable by the server operator.
   and server logs. The server needs `ffmpeg`; Deno is recommended for YouTube.
 - **Beats or stems are not ready:** wait for the background job; use its retry
   control if it fails. Detection can be inaccurate, so adjust the beat grid.
+- **A transcription method is "not set up":** hover the note next to the
+  method list for the steps (MuScriptor needs a Hugging Face login on the
+  server). Other failures show in the tab lane with **Try again**.
 - **Chords fail to load:** check the server logs. The backend's Python needs
   standard-library `lzma` support; see the developer guide's
   [troubleshooting section](developer-guide.md#deployment-and-troubleshooting).

@@ -9,6 +9,8 @@ const POLL_INTERVAL_MS = 1000
 
 export interface Stems {
   status: StemsStatus
+  /** The separated stems on the server, whether loaded or not; null until separated. */
+  separated: StemSet | null
   /** Try again after a failure. */
   retry: () => void
 }
@@ -112,5 +114,5 @@ export function useStems(videoId: string | undefined, enabled: boolean): Stems {
     if (current?.kind === 'failed') setSeparationAttempt((count) => count + 1)
     else setLoadAttempt((count) => count + 1)
   }
-  return { status, retry }
+  return { status, separated: stemSet, retry }
 }

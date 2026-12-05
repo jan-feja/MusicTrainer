@@ -58,6 +58,12 @@ class Settings(BaseSettings):
     """Separate every new download into stems right away (about 2 CPU minutes per song);
     otherwise only when the player opens the song."""
 
+    transcription_device: str = "cpu"
+    """PyTorch device for transcribing stems into notes: 'cpu' or 'cuda'."""
+
+    muscriptor_model: str = "medium"
+    """MuScriptor's size, if installed: 'small' (fastest), 'medium' or 'large' (wants a GPU)."""
+
     session_days: float = Field(default=30, gt=0)
     """How long a login lasts without being used; using it extends it."""
 

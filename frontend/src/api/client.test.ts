@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, api, isNotFoundError } from './client'
+import { ApiError, api, fileNameFrom, isNotFoundError } from './client'
 
 function mockFetch(response: Response) {
   const fetchMock = vi.fn().mockResolvedValue(response)
@@ -109,5 +109,30 @@ describe('api client', () => {
   it('falls back to the status text when the body is not JSON', async () => {
     mockFetch(new Response('oops', { status: 500, statusText: 'Internal Server Error' }))
     await expect(api.listMyVideos()).rejects.toThrow('Request failed (500 Internal Server Error)')
+  })
+
+  it('downloads a transcription with the grid fixes and its file name', async () => {
+    const header = `attachment; filename="Caf_ - guitar.gp5"; filename*=UTF-8''Caf%C3%A9%20-%20guitar.gp5`
+    const fetchMock = mockFetch(
+      new Response(new Uint8Array([1, 2, 3]), { headers: { 'Content-Disposition': header } }),
+    )
+    const { blob, fileName } = await api.exportTranscription(
+      'jNQXAC9IVRw',
+      'guitar',
+      'guitab',
+      'gp5',
+      { beatsPerBar: 3, tempoBpm: null, barStarts: [], steadyTempo: false },
+    )
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe('/api/library/jNQXAC9IVRw/transcriptions/guitar/guitab/export?format=gp5')
+    expect(JSON.parse(init.body).beatsPerBar).toBe(3)
+    expect(fileName).toBe('Café - guitar.gp5')
+    expect(blob.size).toBe(3)
+  })
+
+  it('reads file names from Content-Disposition', () => {
+    expect(fileNameFrom('attachment; filename="a.mid"')).toBe('a.mid')
+    expect(fileNameFrom(null)).toBeNull()
+    expect(fileNameFrom("attachment; filename*=UTF-8''%E0%A4%A")).toBeNull()
   })
 })

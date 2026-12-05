@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "music-trainer"
 version = "0.1.0"
-description = "Backend of the music practice app: YouTube search, downloads, the local video library, beat detection and stem separation."
+description = "Backend of the music practice app: YouTube search, downloads, the local video library, beat detection, stem separation, chords and transcription."
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115",
@@ -21,6 +21,10 @@ dependencies = [
     "demucs>=4.1",
     # chords: chroma (constant-Q transform) of the song
     "librosa>=0.10",
+    # transcription: Basic Pitch's network (ONNX), Guitab's weights, Guitar Pro export
+    "onnxruntime>=1.20",
+    "safetensors>=0.4",
+    "pyguitarpro>=0.9",
     # user accounts and their libraries (SQLite), password hashing
     "sqlalchemy>=2.0",
     "argon2-cffi>=23",
@@ -28,6 +32,9 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "httpx>=0.27", "ruff>=0.6"]
+# MuScriptor, a large multi-instrument transcription model; its weights are gated on
+# Hugging Face (accept the licence, then `hf auth login` or set HF_TOKEN)
+muscriptor = ["muscriptor>=0.4"]
 
 [project.scripts]
 music-trainer = "music_trainer.__main__:main"

@@ -8,6 +8,7 @@ import { type LoopState, getLoopRegion } from '../player/loop'
 import { useWheelZoom } from '../player/useWheelZoom'
 import type { TimeView } from '../player/timelineView'
 import { usePointerDrag } from '../player/usePointerDrag'
+import { TabLane, TabLaneHeader, type TabLaneData } from '../transcription/TabLane'
 import { stemLevel } from './mixer'
 import type { StemTrack } from './stems'
 import { StemWaveform } from './StemWaveform'
@@ -28,6 +29,8 @@ export interface TrackLanesProps {
   tracks: StemTrack[]
   /** The chord lane on top; none without a beat grid. */
   chords?: Chords
+  /** A stem's notes as a tab (or piano roll) under the chords; none while the tab is off. */
+  tab?: TabLaneData | null
   mixer: MixerSettings | null
   /** What each stem is heard at (after mute and solo). */
   gains: Record<string, number>
@@ -51,6 +54,7 @@ export interface TrackLanesProps {
 export function TrackLanes({
   tracks,
   chords,
+  tab,
   mixer,
   gains,
   duration,
@@ -87,6 +91,7 @@ export function TrackLanes({
     <div className={styles.lanes} role="group" aria-label="Stem tracks">
       <div className={styles.headers}>
         {chords && <ChordLaneHeader chords={chords} currentTime={currentTime} />}
+        {tab && <TabLaneHeader data={tab} />}
         {tracks.map((track) => (
           <LaneHeader
             key={track.name}
@@ -106,6 +111,7 @@ export function TrackLanes({
         {...seekDrag}
       >
         {chords && <ChordLane chords={chords} view={view} currentTime={currentTime} />}
+        {tab && <TabLane data={tab} view={view} currentTime={currentTime} />}
         {tracks.map((track) => (
           <div key={track.name} className={styles.wave} data-heard={(gains[track.name] ?? 1) > 0}>
             <StemWaveform

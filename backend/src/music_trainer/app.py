@@ -25,6 +25,7 @@ from music_trainer.api import (
     me_profile,
     search,
     stems,
+    transcriptions,
     users,
 )
 from music_trainer.api.dependencies import Services
@@ -44,6 +45,8 @@ from music_trainer.services.profiles import Profiles
 from music_trainer.services.song_cleanup import SongCleanup
 from music_trainer.services.stem_separation import StemSeparationManager
 from music_trainer.services.stems import DemucsSeparator, StemSeparator
+from music_trainer.services.transcription import Transcriber, WorkerTranscriber
+from music_trainer.services.transcription_jobs import TranscriptionManager
 from music_trainer.services.user_library import UserLibrary
 from music_trainer.services.youtube import YouTubeClient, YtDlpClient
 
@@ -56,6 +59,7 @@ def create_app(
     beat_tracker: BeatTracker | None = None,
     stem_separator: StemSeparator | None = None,
     chord_detector: ChordDetector | None = None,
+    transcriber: Transcriber | None = None,
     password_hasher: PasswordHasher | None = None,
 ) -> FastAPI:
     """Create the app. Tests pass their own settings and fakes for YouTube and the models
@@ -91,6 +95,14 @@ def create_app(
     if chord_detector is None:
         chord_detector = LibrosaChordDetector(ffmpeg_executable(settings.ffmpeg_path))
     chord_detection = ChordDetectionManager(chord_detector, video_library)
+    if transcriber is None:
+        transcriber = WorkerTranscriber(
+            settings.models_dir,
+            settings.transcription_device,
+            ffmpeg_executable(settings.ffmpeg_path),
+            settings.muscriptor_model,
+        )
+    transcription = TranscriptionManager(transcriber, video_library)
 
     def after_download(video_id: str) -> None:
         if song_cleanup.release(video_id):
@@ -111,6 +123,7 @@ def create_app(
         stem_separation,
         chord_detection,
         guest_keep=timedelta(days=settings.guest_song_days),
+        transcription=transcription,
     )
 
     @asynccontextmanager
@@ -122,6 +135,7 @@ def create_app(
         beat_analysis.shutdown()
         stem_separation.shutdown()
         chord_detection.shutdown()
+        transcription.shutdown()
         database.close()
 
     app = FastAPI(title="Music Trainer", version=__version__, lifespan=lifespan)
@@ -140,6 +154,7 @@ def create_app(
         profiles,
         practice_history,
         song_comments,
+        transcription,
     )
 
     @app.get("/api/health", tags=["health"])
@@ -158,6 +173,7 @@ def create_app(
     app.include_router(beats.router)
     app.include_router(stems.router)
     app.include_router(chords.router)
+    app.include_router(transcriptions.router)
     _serve_frontend(app, settings.frontend_dist_dir)
     return app
 

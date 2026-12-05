@@ -147,6 +147,8 @@ directory. Important settings:
 | `MUSIC_TRAINER_STEM_MODEL`                             | `htdemucs_6s`       | Demucs model                                       |
 | `MUSIC_TRAINER_SEPARATION_DEVICE`                      | `cpu`               | Stem model device, e.g. `cuda`                     |
 | `MUSIC_TRAINER_SEPARATE_STEMS_AFTER_DOWNLOAD`          | `true`              | Start separation after download                    |
+| `MUSIC_TRAINER_TRANSCRIPTION_DEVICE`                   | `cpu`               | Transcription model device, e.g. `cuda`            |
+| `MUSIC_TRAINER_MUSCRIPTOR_MODEL`                       | `medium`            | MuScriptor size, if installed: `small` … `large`   |
 | `MUSIC_TRAINER_SESSION_DAYS`                           | `30`                | Session lifetime                                   |
 | `MUSIC_TRAINER_SESSION_COOKIE_SECURE`                  | `false`             | Restrict the session cookie to HTTPS               |
 | `MUSIC_TRAINER_GUEST_SONG_DAYS`                        | `7`                 | Guest retention for songs with no account owner    |

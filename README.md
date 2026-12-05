@@ -55,6 +55,10 @@ Documentation: [User Guide](docs/user-guide.md) · [Developer Guide](docs/develo
     - one lane per stem with its waveform, the beat grid, loop and playhead; click or drag to seek
     - per stem: **M** (mute), **S** (solo; one stem at a time, S again ends it) and a volume slider; kept with the video
   - **chords** in a lane under the timeline, changing on the beats; on your own beat grid, and detected again on the stems once they exist
+  - **tab**: a stem transcribed into notes, shown as a tab under the timeline (one line per string, fret numbers, the notes playing now lit; bass on 4 strings, other stems as a piano roll)
+    - switch **Tab** on, pick the stem and the method: **Guitab** (guitar: hears strings and frets; the default), **Basic Pitch** (any pitched stem; strings from a fingering search) or **MuScriptor** (optional, gated; also on the whole song). Methods compared in [docs/transcription.md](docs/transcription.md)
+    - transcribed once on the server (seconds on a CPU for Guitab and Basic Pitch), kept with the song; recordings off A440 are corrected first
+    - **Guitar Pro** (.gp5) and **MIDI** export, with the bars on your beat grid
   - volume and full screen; the video reloads by itself if the browser fails to decode it
   - keyboard shortcuts
 
@@ -63,7 +67,7 @@ Opening a video adds it to your library; one that isn't downloaded yet is downlo
 ## Project structure
 
 ```
-backend/        Python server: REST API, YouTube access, video library, beats, stems, chords (FastAPI + yt-dlp + Beat This! + Demucs + librosa)
+backend/        Python server: REST API, YouTube access, video library, beats, stems, chords, transcription (FastAPI + yt-dlp + Beat This! + Demucs + librosa + Guitab + Basic Pitch)
   src/music_trainer/
     api/          HTTP routes: /api/auth, /api/me/library (the user's songs, presets, settings, stars),
                   /api/me (profile settings, notifications, followers, practice reports), /api/users/{name}
@@ -76,6 +80,9 @@ backend/        Python server: REST API, YouTube access, video library, beats, s
                   beat_decoding.py (beat grid from the network output), audio.py (ffmpeg decoding),
                   stems.py + stem_worker.py + stem_separation.py (Demucs in its own process, queue),
                   chords.py + chord_detection.py (chords on the beat grid and their background job)
+                  transcription.py + transcription_worker.py + transcription_jobs.py (notes of a stem, in its own
+                  process, and the queue), guitab.py + basic_pitch.py (the models), tablature.py (strings and frets),
+                  notation.py (Guitar Pro and MIDI export on a beat grid)
     db.py         the SQLite database (SQLAlchemy): users, sessions, library entries, follows, practice days, comments
     config.py     settings, read from MUSIC_TRAINER_* environment variables
     models.py     data models shared by services and API
@@ -89,7 +96,8 @@ frontend/       Browser UI (React + TypeScript + Vite)
                   localStorage), downloads/, player/ (player, A–B loop, gapless loop audio, speed, zoom),
                   beats/ (beat grid, snapping), metronome/ (beat-synced clicks),
                   practice/ (presets, player settings kept with the song),
-                  stems/ (stem player, mixer, track lanes), chords/ (chord lane)
+                  stems/ (stem player, mixer, track lanes), chords/ (chord lane),
+                  transcription/ (tab lane, its controls)
     lib/          small helpers and hooks
 docs/           planning documents, app survey, implementation report
 experiments/    feasibility tests from the research phase (independent of the app)
@@ -107,6 +115,7 @@ data/           downloaded videos, model weights and music_trainer.db (created a
   - PyTorch is installed with the backend. On Linux, to select a CPU build, first install compatible CPU versions of `torch` and `torchaudio` from the [PyTorch CPU index](https://download.pytorch.org/whl/cpu), then install the backend dependencies. Using an extra index alone does not guarantee selection of CPU wheels.
   - The first analysis downloads the 78 MB Beat This! model into `data/models/` and checks its checksum; the first separation downloads the ~80 MB Demucs model there too.
   - Stems take 5–70 MB per song (FLAC).
+  - The first transcription downloads its model into `data/models/`: Guitab 25 MB (Hugging Face), Basic Pitch 0.2 MB (GitHub), both checked by checksum; MuScriptor (optional) ~1.2 GB after a Hugging Face login ([docs/transcription.md](docs/transcription.md#muscriptor-optional)).
 
 ## Setup
 

@@ -182,6 +182,75 @@ export interface ChordDetectionState {
   error: string | null
 }
 
+/** What a transcribed stem is played on: guitar and bass get a tab, other stems only notes. */
+export type TranscriptionInstrument = 'guitar' | 'bass' | 'other'
+
+export interface TranscribedNote {
+  /** Seconds from the start of the video. */
+  start: number
+  end: number
+  /** MIDI note number (60 = middle C). */
+  pitch: number
+  /** Guitar and bass: the string, 1 = the highest, as on a tab. */
+  string: number | null
+  fret: number | null
+  /** How sure the model was, 0–1. */
+  confidence: number
+}
+
+/** The notes of one stem by one method. */
+export interface Transcription {
+  /** e.g. 'guitab:e25', 'basic-pitch', 'muscriptor:medium' */
+  method: string
+  source: string
+  /** Transcribed from the whole song; only the stem's instrument kept. */
+  fromMix: boolean
+  instrument: TranscriptionInstrument
+  /** Guitar and bass: MIDI pitches of the open strings, lowest first. */
+  tuning: number[]
+  /** How far the recording is from A440 (corrected before transcribing). */
+  tuningCents: number
+  stemsModel: string | null
+  /** In time order. */
+  notes: TranscribedNote[]
+}
+
+/** A way to transcribe stems that the server offers. */
+export interface TranscriptionMethod {
+  id: string
+  name: string
+  description: string
+  instruments: TranscriptionInstrument[]
+  fromMix: boolean
+  available: boolean
+  /** Why it cannot run on this server. */
+  unavailableReason: string | null
+  licence: string
+}
+
+export interface TranscriptionOverview {
+  methods: TranscriptionMethod[]
+  /** The method chosen first for each instrument. */
+  defaults: Record<TranscriptionInstrument, string>
+  results: { source: string; method: string; status: AnalysisStatus }[]
+}
+
+export interface TranscriptionState {
+  videoId: string
+  source: string
+  method: string
+  status: AnalysisStatus
+  /** Share done (0–1) while 'analyzing'. */
+  progress: number | null
+  /** While 'queued': how many transcriptions run before this one. */
+  queuePosition: number | null
+  /** Set once the status is 'completed'. */
+  transcription: Transcription | null
+  error: string | null
+}
+
+export type TranscriptionExportFormat = 'gp5' | 'midi'
+
 /** The stem mixer of a video, kept in its player.json. */
 export interface MixerSettings {
   /** Play the stems instead of the video's own sound. */

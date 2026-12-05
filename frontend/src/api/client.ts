@@ -22,6 +22,9 @@ import type {
   Preset,
   SearchResult,
   StemSeparationState,
+  TranscriptionExportFormat,
+  TranscriptionOverview,
+  TranscriptionState,
   User,
   PracticeToday,
   UserSummary,
@@ -80,6 +83,25 @@ async function readErrorMessage(response: Response): Promise<string> {
 
 function videoPath(videoId: string): string {
   return `/library/${encodeURIComponent(videoId)}`
+}
+
+function transcriptionPath(videoId: string, source: string, method: string): string {
+  return `${videoPath(videoId)}/transcriptions/${encodeURIComponent(source)}/${encodeURIComponent(method)}`
+}
+
+/** The file name of a Content-Disposition header (its UTF-8 form if given). */
+export function fileNameFrom(header: string | null): string | null {
+  if (!header) return null
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(header)
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded[1])
+    } catch {
+      // fall back to the plain name
+    }
+  }
+  const plain = /filename="([^"]+)"/i.exec(header)
+  return plain ? plain[1] : null
 }
 
 /** A song in the logged-in user's own library. */
@@ -342,6 +364,56 @@ export const api = {
     signal?: AbortSignal,
   ): Promise<ChordDetectionState> {
     return request(`${videoPath(videoId)}/chords`, { ...sendJson('POST', hints), signal })
+  },
+
+  /** The transcription methods the server offers and the video's transcriptions so far. */
+  getTranscriptions(videoId: string, signal?: AbortSignal): Promise<TranscriptionOverview> {
+    return request(`${videoPath(videoId)}/transcriptions`, { signal })
+  },
+
+  getTranscription(
+    videoId: string,
+    source: string,
+    method: string,
+    signal?: AbortSignal,
+  ): Promise<TranscriptionState> {
+    return request(transcriptionPath(videoId, source, method), { signal })
+  },
+
+  /**
+   * Start transcribing the stem `source` with `method`, or get the notes if that
+   * was done (409 when the song has no such stem yet or the method cannot run).
+   */
+  transcribe(
+    videoId: string,
+    source: string,
+    method: string,
+    options: { force?: boolean; signal?: AbortSignal } = {},
+  ): Promise<TranscriptionState> {
+    const query = options.force ? '?force=true' : ''
+    return request(`${transcriptionPath(videoId, source, method)}${query}`, {
+      method: 'POST',
+      signal: options.signal,
+    })
+  },
+
+  /** The transcription as a Guitar Pro 5 or MIDI file, its bars on the user's beat grid. */
+  async exportTranscription(
+    videoId: string,
+    source: string,
+    method: string,
+    format: TranscriptionExportFormat,
+    hints: BeatGridHints | null,
+  ): Promise<{ blob: Blob; fileName: string }> {
+    const path = `${transcriptionPath(videoId, source, method)}/export?format=${format}`
+    const response = await fetch(`${API_BASE}${path}`, sendJson('POST', hints))
+    if (!response.ok) {
+      throw new ApiError(await readErrorMessage(response), response.status)
+    }
+    const extension = format === 'gp5' ? 'gp5' : 'mid'
+    const fileName =
+      fileNameFrom(response.headers.get('Content-Disposition')) ?? `${source}.${extension}`
+    return { blob: await response.blob(), fileName }
   },
 
   /** The user's presets for a song in their library. */

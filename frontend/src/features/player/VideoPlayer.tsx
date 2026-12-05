@@ -57,6 +57,8 @@ import { StemsControls } from '../stems/StemsControls'
 import { TrackLanes } from '../stems/TrackLanes'
 import { useStemPlayer } from '../stems/useStemPlayer'
 import { useStems } from '../stems/useStems'
+import { TabControls } from '../transcription/TabControls'
+import { useTab } from '../transcription/useTab'
 import { LoopControls } from './LoopControls'
 import { LOOP_NUDGE_SECONDS, getLoopRegion, loopJumpTarget, loopReducer } from './loop'
 import { normalizePlaybackRate, stepPlaybackRate } from './playbackRate'
@@ -172,6 +174,8 @@ export function VideoPlayer({
   )
   // the chord lane is part of the stem lanes, and its chords come from the pitched stems
   const chords = useChords(videoId ?? '', analysis, stemTracks !== null)
+  // a stem's notes as a tab; shown in the stem lanes (which then appear even with stems off)
+  const tab = useTab(videoId ?? '', stems.separated, analysis)
   const snapUnit: GridUnit | null = grid && snapMode !== 'off' ? snapMode : null
   const snapPoints = grid && snapUnit ? gridPoints(grid, snapUnit) : null
   // a loop snapped to the grid plays slightly early so the first note keeps its attack
@@ -626,11 +630,17 @@ export function VideoPlayer({
               />
             </div>
           )}
-          {stemTracks && (
+          {videoId && stems.separated && (
+            <div className={controlStyles.row}>
+              <TabControls tab={tab} />
+            </div>
+          )}
+          {(stemTracks || tab.lane) && (
             <TrackLanes
               // stems hardly in the song are not shown (they still play, as part of the mix)
               tracks={visibleStemTracks}
-              chords={analysis ? chords : undefined}
+              chords={analysis && stemTracks ? chords : undefined}
+              tab={tab.lane}
               mixer={mixer}
               gains={stemGains}
               duration={duration}

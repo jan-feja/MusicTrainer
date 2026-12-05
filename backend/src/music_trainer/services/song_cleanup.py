@@ -20,6 +20,7 @@ from music_trainer.services.chord_detection import ChordDetectionManager
 from music_trainer.services.downloads import DownloadManager
 from music_trainer.services.library import Library, LibraryError
 from music_trainer.services.stem_separation import StemSeparationManager
+from music_trainer.services.transcription_jobs import TranscriptionManager
 from music_trainer.services.user_library import UserLibrary
 
 logger = logging.getLogger(__name__)
@@ -38,6 +39,7 @@ class SongCleanup:
         chord_detection: ChordDetectionManager,
         guest_keep: timedelta,
         clock: Callable[[], datetime] = utc_now,
+        transcription: TranscriptionManager | None = None,
     ) -> None:
         self._library = library
         self._user_library = user_library
@@ -45,6 +47,7 @@ class SongCleanup:
         self._beat_analysis = beat_analysis
         self._stem_separation = stem_separation
         self._chord_detection = chord_detection
+        self._transcription = transcription
         self._guest_keep = guest_keep
         self._clock = clock
         self._lock = threading.Lock()
@@ -92,6 +95,8 @@ class SongCleanup:
 
     def _remove(self, video_id: str) -> bool:
         self._stem_separation.forget(video_id)  # stops a separation writing into the folder
+        if self._transcription is not None:
+            self._transcription.forget(video_id)  # likewise a transcription
         deleted = self._library.delete_video(video_id)
         # so the video can be downloaded and analysed again
         self._downloads.forget(video_id)

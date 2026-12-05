@@ -291,6 +291,91 @@ class ChordDetectionState(ApiModel):
     error: str | None = None
 
 
+TranscriptionInstrument = Literal["guitar", "bass", "other"]
+"""What a transcribed stem is played on: guitar and bass get a tab, other stems only notes."""
+
+TRANSCRIPTION_METHOD_PATTERN = r"^[a-z][a-z0-9-]{0,30}$"
+
+
+class TranscribedNote(ApiModel):
+    start: float = Field(ge=0)
+    """Seconds from the start of the video."""
+    end: float = Field(gt=0)
+    pitch: int = Field(ge=0, le=127)
+    """MIDI note number (60 = middle C)."""
+    string: int | None = Field(default=None, ge=1, le=12)
+    """Guitar and bass: the string, 1 = the highest, as on a tab."""
+    fret: int | None = Field(default=None, ge=0, le=30)
+    confidence: float = Field(default=1.0, ge=0, le=1)
+    """How sure the model was (its onset or note probability)."""
+
+
+class Transcription(ApiModel):
+    """The notes of one stem by one method (transcriptions/<stem>.<method>.json)."""
+
+    method: str
+    """The transcriber and its model, e.g. 'guitab:e25', 'basic-pitch', 'muscriptor:medium'."""
+    source: StemName
+    """The stem whose notes these are."""
+    from_mix: bool = False
+    """Transcribed from the whole song; only the notes of the stem's instrument were kept."""
+    instrument: TranscriptionInstrument
+    tuning: list[int] = Field(default_factory=list)
+    """Guitar and bass: MIDI pitches of the open strings, lowest first; empty otherwise."""
+    tuning_cents: float = 0
+    """How far the recording is from A440; corrected before transcribing, so notes are on A440."""
+    stems_model: str | None = None
+    """The separator of the stem that was transcribed (see StemSet.model)."""
+    notes: list[TranscribedNote]
+    """In time order."""
+
+
+class TranscriptionMethod(ApiModel):
+    """A way to transcribe stems that the server offers."""
+
+    id: str
+    name: str
+    description: str
+    instruments: list[TranscriptionInstrument]
+    """What it transcribes; guitar stems with a tab of strings and frets."""
+    from_mix: bool = False
+    """Transcribes the whole song and keeps the notes of the stem's instrument."""
+    available: bool
+    unavailable_reason: str | None = None
+    """Why it cannot run here, e.g. a package or a login it needs."""
+    licence: str
+    """Of the model weights."""
+
+
+class TranscriptionResultInfo(ApiModel):
+    source: str
+    method: str
+    status: AnalysisStatus
+
+
+class TranscriptionOverview(ApiModel):
+    """The methods the server offers and the transcriptions of a video so far."""
+
+    methods: list[TranscriptionMethod]
+    defaults: dict[TranscriptionInstrument, str]
+    """The method chosen first for each instrument."""
+    results: list[TranscriptionResultInfo]
+
+
+class TranscriptionState(ApiModel):
+    """Where transcribing one stem with one method stands, with the notes once it is done."""
+
+    video_id: str
+    source: str
+    method: str
+    status: AnalysisStatus
+    progress: float | None = Field(default=None, ge=0, le=1)
+    queue_position: int | None = Field(default=None, ge=0)
+    """While 'queued': how many transcriptions run before this one."""
+    transcription: Transcription | None = None
+    error: str | None = None
+
+
 class MixerSettings(ApiModel):
     """The stem mixer of a video, part of its player.json."""
 

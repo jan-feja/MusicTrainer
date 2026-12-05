@@ -7,6 +7,7 @@
     <library>/<video_id>/beat_activations.npz  beat network output, decoded with each user's hints
     <library>/<video_id>/stems/          separated instruments: stems.json (StemSet), one FLAC each
     <library>/<video_id>/chords-<grid>.json  ChordAnalysis: the chords on one beat grid
+    <library>/<video_id>/transcriptions/<stem>.<method>.json  Transcription: a stem's notes
     <library>/.staging/<video_id>/       downloads in progress, moved into place when done
 
 What belongs to a user (their library, presets, player settings, beat grid fixes) is in the
@@ -31,9 +32,12 @@ from pydantic import BaseModel, ValidationError
 
 from music_trainer.models import (
     GRID_KEY_PATTERN,
+    STEM_NAME_PATTERN,
+    TRANSCRIPTION_METHOD_PATTERN,
     BeatAnalysis,
     ChordAnalysis,
     StemSet,
+    Transcription,
     VideoMetadata,
 )
 from music_trainer.services.beat_decoding import BeatActivations
@@ -42,6 +46,8 @@ from music_trainer.video_ids import require_valid_video_id
 logger = logging.getLogger(__name__)
 
 _GRID_KEY_RE = re.compile(GRID_KEY_PATTERN)
+_STEM_NAME_RE = re.compile(STEM_NAME_PATTERN)
+_METHOD_RE = re.compile(TRANSCRIPTION_METHOD_PATTERN)
 
 
 def require_grid_key(grid: str) -> str:
@@ -49,6 +55,15 @@ def require_grid_key(grid: str) -> str:
     if _GRID_KEY_RE.fullmatch(grid) is None:  # match would allow a newline at the end
         raise ValueError(f"Invalid beat grid key: {grid!r}")
     return grid
+
+
+def _transcription_file(source: str, method: str) -> str:
+    # both become part of a file name: fullmatch, since match would allow a newline at the end
+    if _STEM_NAME_RE.fullmatch(source) is None:
+        raise ValueError(f"Invalid stem name: {source!r}")
+    if _METHOD_RE.fullmatch(method) is None:
+        raise ValueError(f"Invalid transcription method: {method!r}")
+    return f"{source}.{method}.json"
 
 
 ModelT = TypeVar("ModelT", bound=BaseModel)
@@ -73,6 +88,7 @@ class Library:
     STEMS_STAGING_DIR = "stems.partial"
     STEMS_FILE = "stems.json"
     CHORDS_FILE = "chords-{grid}.json"
+    TRANSCRIPTIONS_DIR = "transcriptions"
     STAGING_DIR = ".staging"
 
     def __init__(self, root: Path) -> None:
@@ -160,6 +176,33 @@ class Library:
         file_name = self.CHORDS_FILE.format(grid=require_grid_key(chords.grid))
         self._write_text(video_id, file_name, chords.model_dump_json())
 
+    def read_transcription(self, video_id: str, source: str, method: str) -> Transcription | None:
+        """The notes of the stem `source` by the transcription method `method`."""
+        folder = self._video_dir(video_id) / self.TRANSCRIPTIONS_DIR
+        return self._read_json(folder / _transcription_file(source, method), Transcription)
+
+    def write_transcription(self, video_id: str, method: str, transcription: Transcription) -> None:
+        if not self.contains(video_id):
+            raise VideoNotInLibraryError(video_id)
+        folder = self._video_dir(video_id) / self.TRANSCRIPTIONS_DIR
+        folder.mkdir(exist_ok=True)
+        target = folder / _transcription_file(transcription.source, method)
+        partial = target.with_name(target.name + ".part")
+        partial.write_text(transcription.model_dump_json(), encoding="utf-8")
+        partial.replace(target)
+
+    def list_transcriptions(self, video_id: str) -> list[tuple[str, str]]:
+        """(stem, method) of every stored transcription."""
+        folder = self._video_dir(video_id) / self.TRANSCRIPTIONS_DIR
+        if not folder.is_dir():
+            return []
+        found = []
+        for path in sorted(folder.glob("*.json")):
+            source, _, method = path.stem.partition(".")
+            if _STEM_NAME_RE.fullmatch(source) and _METHOD_RE.fullmatch(method):
+                found.append((source, method))
+        return found
+
     def stem_paths(self, video_id: str, names: Sequence[str]) -> list[Path]:
         """The audio files of those of the named stems that were separated."""
         paths = (self.stem_path(video_id, name) for name in names)
@@ -205,6 +248,8 @@ class Library:
             if target.exists():
                 shutil.rmtree(target)
             staging.rename(target)
+            # the notes were transcribed from the old stems
+            shutil.rmtree(folder / self.TRANSCRIPTIONS_DIR, ignore_errors=True)
 
     def discard_stems_staging(self, video_id: str) -> None:
         shutil.rmtree(self._video_dir(video_id) / self.STEMS_STAGING_DIR, ignore_errors=True)

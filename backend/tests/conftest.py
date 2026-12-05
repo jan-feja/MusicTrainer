@@ -8,7 +8,13 @@ from fastapi.testclient import TestClient
 
 from music_trainer.app import create_app
 from music_trainer.config import Settings
-from tests.fakes import FakeBeatTracker, FakeChordDetector, FakeStemSeparator, FakeYouTubeClient
+from tests.fakes import (
+    FakeBeatTracker,
+    FakeChordDetector,
+    FakeStemSeparator,
+    FakeTranscriber,
+    FakeYouTubeClient,
+)
 
 
 @pytest.fixture
@@ -29,6 +35,11 @@ def fake_stem_separator() -> FakeStemSeparator:
 @pytest.fixture
 def fake_chord_detector() -> FakeChordDetector:
     return FakeChordDetector()
+
+
+@pytest.fixture
+def fake_transcriber() -> FakeTranscriber:
+    return FakeTranscriber()
 
 
 @pytest.fixture
@@ -57,6 +68,7 @@ def app(
     fake_beat_tracker: FakeBeatTracker,
     fake_stem_separator: FakeStemSeparator,
     fake_chord_detector: FakeChordDetector,
+    fake_transcriber: FakeTranscriber,
 ) -> FastAPI:
     return create_app(
         settings,
@@ -64,6 +76,7 @@ def app(
         beat_tracker=fake_beat_tracker,
         stem_separator=fake_stem_separator,
         chord_detector=fake_chord_detector,
+        transcriber=fake_transcriber,
         password_hasher=FAST_HASHER,
     )
 

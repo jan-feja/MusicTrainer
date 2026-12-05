@@ -18,6 +18,7 @@ from music_trainer.services.practice_history import PracticeHistory
 from music_trainer.services.profiles import Profiles
 from music_trainer.services.song_cleanup import SongCleanup
 from music_trainer.services.stem_separation import StemSeparationManager
+from music_trainer.services.transcription_jobs import TranscriptionManager
 from music_trainer.services.user_library import UserLibrary
 from music_trainer.services.youtube import YouTubeClient
 from music_trainer.video_ids import VIDEO_ID_PATTERN
@@ -38,6 +39,7 @@ class Services:
     profiles: Profiles
     practice_history: PracticeHistory
     comments: Comments
+    transcription: TranscriptionManager
 
 
 SESSION_COOKIE = "music_trainer_session"
@@ -73,6 +75,10 @@ def get_stem_separation(request: Request) -> StemSeparationManager:
 
 def get_chord_detection(request: Request) -> ChordDetectionManager:
     return get_services(request).chord_detection
+
+
+def get_transcription(request: Request) -> TranscriptionManager:
+    return get_services(request).transcription
 
 
 def get_accounts(request: Request) -> Accounts:
@@ -138,6 +144,7 @@ DownloadsDependency = Annotated[DownloadManager, Depends(get_downloads)]
 BeatAnalysisDependency = Annotated[BeatAnalysisManager, Depends(get_beat_analysis)]
 StemSeparationDependency = Annotated[StemSeparationManager, Depends(get_stem_separation)]
 ChordDetectionDependency = Annotated[ChordDetectionManager, Depends(get_chord_detection)]
+TranscriptionDependency = Annotated[TranscriptionManager, Depends(get_transcription)]
 AccountsDependency = Annotated[Accounts, Depends(get_accounts)]
 UserLibraryDependency = Annotated[UserLibrary, Depends(get_user_library)]
 SongCleanupDependency = Annotated[SongCleanup, Depends(get_song_cleanup)]

@@ -1,0 +1,540 @@
+{
+ "about": "Guitar transcription methods in the app (experiments/transcription_methods); docs/transcription.md",
+ "sets": {
+  "gset | basic_pitch": {
+   "items": 60,
+   "note_P": 0.816,
+   "note_R": 0.836,
+   "note_F": 0.812,
+   "tab_F": 0.0,
+   "right_string": 0.0,
+   "s_per_audio_s": 0.012
+  },
+  "gset | basic_pitch + search": {
+   "items": 60,
+   "note_P": 0.819,
+   "note_R": 0.836,
+   "note_F": 0.813,
+   "tab_F": 0.328,
+   "right_string": 0.487,
+   "s_per_audio_s": 0.012
+  },
+  "gset | guitab": {
+   "items": 60,
+   "note_P": 0.903,
+   "note_R": 0.939,
+   "note_F": 0.92,
+   "tab_F": 0.89,
+   "right_string": 0.973,
+   "s_per_audio_s": 0.053
+  },
+  "gset | guitab + search": {
+   "items": 60,
+   "note_P": 0.903,
+   "note_R": 0.939,
+   "note_F": 0.92,
+   "tab_F": 0.443,
+   "right_string": 0.58,
+   "s_per_audio_s": 0.053
+  },
+  "gset | guitab_e19": {
+   "items": 60,
+   "note_P": 0.92,
+   "note_R": 0.931,
+   "note_F": 0.924,
+   "tab_F": 0.898,
+   "right_string": 0.974,
+   "s_per_audio_s": 0.073
+  },
+  "gset | guitab_e19 + search": {
+   "items": 60,
+   "note_P": 0.92,
+   "note_R": 0.931,
+   "note_F": 0.924,
+   "tab_F": 0.417,
+   "right_string": 0.526,
+   "s_per_audio_s": 0.073
+  },
+  "idmt | basic_pitch": {
+   "items": 218,
+   "note_P": 0.656,
+   "note_R": 0.806,
+   "note_F": 0.699,
+   "tab_F": 0.0,
+   "right_string": 0.0,
+   "s_per_audio_s": 0.016
+  },
+  "idmt | basic_pitch + search": {
+   "items": 218,
+   "note_P": 0.668,
+   "note_R": 0.805,
+   "note_F": 0.707,
+   "tab_F": 0.295,
+   "right_string": 0.42,
+   "s_per_audio_s": 0.016
+  },
+  "idmt | guitab": {
+   "items": 218,
+   "note_P": 0.833,
+   "note_R": 0.822,
+   "note_F": 0.822,
+   "tab_F": 0.511,
+   "right_string": 0.638,
+   "s_per_audio_s": 0.065
+  },
+  "idmt | guitab + search": {
+   "items": 218,
+   "note_P": 0.833,
+   "note_R": 0.822,
+   "note_F": 0.822,
+   "tab_F": 0.378,
+   "right_string": 0.453,
+   "s_per_audio_s": 0.065
+  },
+  "idmt | guitab_e19": {
+   "items": 218,
+   "note_P": 0.851,
+   "note_R": 0.767,
+   "note_F": 0.8,
+   "tab_F": 0.486,
+   "right_string": 0.62,
+   "s_per_audio_s": 0.088
+  },
+  "idmt | guitab_e19 + search": {
+   "items": 218,
+   "note_P": 0.851,
+   "note_R": 0.767,
+   "note_F": 0.8,
+   "tab_F": 0.372,
+   "right_string": 0.457,
+   "s_per_audio_s": 0.088
+  },
+  "idmt/dataset2 | basic_pitch": {
+   "items": 6,
+   "note_F": 0.29,
+   "tab_F": 0.0,
+   "right_string": 0.0
+  },
+  "idmt/dataset2 | basic_pitch + search": {
+   "items": 6,
+   "note_F": 0.29,
+   "tab_F": 0.033,
+   "right_string": 0.182
+  },
+  "idmt/dataset2 | guitab": {
+   "items": 6,
+   "note_F": 0.598,
+   "tab_F": 0.204,
+   "right_string": 0.5
+  },
+  "idmt/dataset2 | guitab + search": {
+   "items": 6,
+   "note_F": 0.598,
+   "tab_F": 0.099,
+   "right_string": 0.125
+  },
+  "idmt/dataset2 | guitab_e19": {
+   "items": 6,
+   "note_F": 0.548,
+   "tab_F": 0.126,
+   "right_string": 0.316
+  },
+  "idmt/dataset2 | guitab_e19 + search": {
+   "items": 6,
+   "note_F": 0.548,
+   "tab_F": 0.053,
+   "right_string": 0.158
+  },
+  "idmt/dataset3 | basic_pitch": {
+   "items": 5,
+   "note_F": 0.818,
+   "tab_F": 0.0,
+   "right_string": 0.0
+  },
+  "idmt/dataset3 | basic_pitch + search": {
+   "items": 5,
+   "note_F": 0.818,
+   "tab_F": 0.232,
+   "right_string": 0.325
+  },
+  "idmt/dataset3 | guitab": {
+   "items": 5,
+   "note_F": 0.878,
+   "tab_F": 0.377,
+   "right_string": 0.577
+  },
+  "idmt/dataset3 | guitab + search": {
+   "items": 5,
+   "note_F": 0.878,
+   "tab_F": 0.319,
+   "right_string": 0.397
+  },
+  "idmt/dataset3 | guitab_e19": {
+   "items": 5,
+   "note_F": 0.872,
+   "tab_F": 0.437,
+   "right_string": 0.64
+  },
+  "idmt/dataset3 | guitab_e19 + search": {
+   "items": 5,
+   "note_F": 0.872,
+   "tab_F": 0.313,
+   "right_string": 0.4
+  },
+  "idmt/licks | basic_pitch": {
+   "items": 189,
+   "note_F": 0.708,
+   "tab_F": 0.0,
+   "right_string": 0.0
+  },
+  "idmt/licks | basic_pitch + search": {
+   "items": 189,
+   "note_F": 0.715,
+   "tab_F": 0.311,
+   "right_string": 0.435
+  },
+  "idmt/licks | guitab": {
+   "items": 189,
+   "note_F": 0.842,
+   "tab_F": 0.534,
+   "right_string": 0.644
+  },
+  "idmt/licks | guitab + search": {
+   "items": 189,
+   "note_F": 0.842,
+   "tab_F": 0.398,
+   "right_string": 0.461
+  },
+  "idmt/licks | guitab_e19": {
+   "items": 189,
+   "note_F": 0.817,
+   "tab_F": 0.505,
+   "right_string": 0.622
+  },
+  "idmt/licks | guitab_e19 + search": {
+   "items": 189,
+   "note_F": 0.817,
+   "tab_F": 0.391,
+   "right_string": 0.462
+  },
+  "idmt/scales | basic_pitch": {
+   "items": 18,
+   "note_F": 0.717,
+   "tab_F": 0.0,
+   "right_string": 0.0
+  },
+  "idmt/scales | basic_pitch + search": {
+   "items": 18,
+   "note_F": 0.73,
+   "tab_F": 0.233,
+   "right_string": 0.322
+  },
+  "idmt/scales | guitab": {
+   "items": 18,
+   "note_F": 0.67,
+   "tab_F": 0.403,
+   "right_string": 0.599
+  },
+  "idmt/scales | guitab + search": {
+   "items": 18,
+   "note_F": 0.67,
+   "tab_F": 0.283,
+   "right_string": 0.421
+  },
+  "idmt/scales | guitab_e19": {
+   "items": 18,
+   "note_F": 0.68,
+   "tab_F": 0.419,
+   "right_string": 0.62
+  },
+  "idmt/scales | guitab_e19 + search": {
+   "items": 18,
+   "note_F": 0.68,
+   "tab_F": 0.3,
+   "right_string": 0.444
+  },
+  "score/demucs | basic_pitch": {
+   "items": 26,
+   "note_P": 0.561,
+   "note_R": 0.47,
+   "note_F": 0.49,
+   "tab_F": 0.0,
+   "right_string": 0.0,
+   "s_per_audio_s": 0.013
+  },
+  "score/demucs | guitab": {
+   "items": 26,
+   "note_P": 0.559,
+   "note_R": 0.472,
+   "note_F": 0.497,
+   "tab_F": 0.0,
+   "right_string": 0.0,
+   "s_per_audio_s": 0.049
+  },
+  "score/demucs | guitab_e19": {
+   "items": 26,
+   "note_P": 0.571,
+   "note_R": 0.409,
+   "note_F": 0.46,
+   "tab_F": 0.0,
+   "right_string": 0.0,
+   "s_per_audio_s": 0.068
+  },
+  "score/mix | basic_pitch": {
+   "items": 26,
+   "note_P": 0.375,
+   "note_R": 0.414,
+   "note_F": 0.34,
+   "tab_F": 0.0,
+   "right_string": 0.0,
+   "s_per_audio_s": 0.011
+  },
+  "score/mix | guitab": {
+   "items": 26,
+   "note_P": 0.44,
+   "note_R": 0.63,
+   "note_F": 0.489,
+   "tab_F": 0.0,
+   "right_string": 0.0,
+   "s_per_audio_s": 0.05
+  },
+  "score/mix | guitab_e19": {
+   "items": 26,
+   "note_P": 0.458,
+   "note_R": 0.537,
+   "note_F": 0.461,
+   "tab_F": 0.0,
+   "right_string": 0.0,
+   "s_per_audio_s": 0.07
+  },
+  "score/true | basic_pitch": {
+   "items": 26,
+   "note_P": 0.733,
+   "note_R": 0.655,
+   "note_F": 0.671,
+   "tab_F": 0.0,
+   "right_string": 0.0,
+   "s_per_audio_s": 0.012
+  },
+  "score/true | guitab": {
+   "items": 26,
+   "note_P": 0.841,
+   "note_R": 0.734,
+   "note_F": 0.778,
+   "tab_F": 0.0,
+   "right_string": 0.0,
+   "s_per_audio_s": 0.052
+  },
+  "score/true | guitab_e19": {
+   "items": 26,
+   "note_P": 0.844,
+   "note_R": 0.672,
+   "note_F": 0.738,
+   "tab_F": 0.0,
+   "right_string": 0.0,
+   "s_per_audio_s": 0.071
+  }
+ },
+ "real_recordings": {
+  "summary": {
+   "demucs/guitab": {
+    "exact_F": 0.18,
+    "pitch_class_F": 0.239,
+    "songs": 2
+   },
+   "demucs/basic_pitch": {
+    "exact_F": 0.142,
+    "pitch_class_F": 0.197,
+    "songs": 2
+   },
+   "mix/guitab": {
+    "exact_F": 0.163,
+    "pitch_class_F": 0.225,
+    "songs": 2
+   },
+   "mix/basic_pitch": {
+    "exact_F": 0.136,
+    "pitch_class_F": 0.186,
+    "songs": 2
+   }
+  },
+  "per_song": {
+   "demucs/guitab": {
+    "0027_blackened": {
+     "exact": [
+      0.416,
+      0.126,
+      0.193
+     ],
+     "pitch_class": [
+      0.526,
+      0.159,
+      0.245
+     ],
+     "ref": 5063,
+     "est": 1533
+    },
+    "0065_deadandbloated": {
+     "exact": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "pitch_class": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "ref": 0,
+     "est": 1523
+    },
+    "0110_girlsandboys": {
+     "exact": [
+      0.197,
+      0.146,
+      0.168
+     ],
+     "pitch_class": [
+      0.274,
+      0.203,
+      0.233
+     ],
+     "ref": 1969,
+     "est": 1462
+    }
+   },
+   "demucs/basic_pitch": {
+    "0027_blackened": {
+     "exact": [
+      0.446,
+      0.084,
+      0.141
+     ],
+     "pitch_class": [
+      0.587,
+      0.11,
+      0.186
+     ],
+     "ref": 5063,
+     "est": 950
+    },
+    "0065_deadandbloated": {
+     "exact": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "pitch_class": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "ref": 0,
+     "est": 1032
+    },
+    "0110_girlsandboys": {
+     "exact": [
+      0.183,
+      0.118,
+      0.143
+     ],
+     "pitch_class": [
+      0.265,
+      0.171,
+      0.208
+     ],
+     "ref": 1969,
+     "est": 1266
+    }
+   },
+   "mix/guitab": {
+    "0027_blackened": {
+     "exact": [
+      0.426,
+      0.128,
+      0.196
+     ],
+     "pitch_class": [
+      0.542,
+      0.162,
+      0.25
+     ],
+     "ref": 5063,
+     "est": 1515
+    },
+    "0065_deadandbloated": {
+     "exact": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "pitch_class": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "ref": 0,
+     "est": 1166
+    },
+    "0110_girlsandboys": {
+     "exact": [
+      0.138,
+      0.122,
+      0.13
+     ],
+     "pitch_class": [
+      0.213,
+      0.188,
+      0.2
+     ],
+     "ref": 1969,
+     "est": 1736
+    }
+   },
+   "mix/basic_pitch": {
+    "0027_blackened": {
+     "exact": [
+      0.449,
+      0.07,
+      0.121
+     ],
+     "pitch_class": [
+      0.603,
+      0.094,
+      0.163
+     ],
+     "ref": 5063,
+     "est": 791
+    },
+    "0065_deadandbloated": {
+     "exact": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "pitch_class": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "ref": 0,
+     "est": 1038
+    },
+    "0110_girlsandboys": {
+     "exact": [
+      0.176,
+      0.133,
+      0.151
+     ],
+     "pitch_class": [
+      0.245,
+      0.184,
+      0.21
+     ],
+     "ref": 1969,
+     "est": 1480
+    }
+   }
+  }
+ }
+}

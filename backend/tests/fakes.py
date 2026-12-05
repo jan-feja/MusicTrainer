@@ -12,12 +12,28 @@ from fastapi.testclient import TestClient
 from sqlalchemy import event
 
 from music_trainer.db import Database
-from music_trainer.models import Chord, SearchResult, StemInfo, StemSet, VideoMetadata
+from music_trainer.models import (
+    Chord,
+    SearchResult,
+    StemInfo,
+    StemSet,
+    TranscribedNote,
+    Transcription,
+    VideoMetadata,
+)
 from music_trainer.services.beat_decoding import FRAMES_PER_SECOND, BeatActivations
 from music_trainer.services.beats import BeatTrackingError, analyze_activations
 from music_trainer.services.chords import ChordDetectionError
 from music_trainer.services.stems import ProgressCallback as StemProgressCallback
 from music_trainer.services.stems import StemSeparationError
+from music_trainer.services.transcription import (
+    ProgressCallback as TranscriptionProgressCallback,
+)
+from music_trainer.services.transcription import (
+    TranscriptionError,
+    TranscriptionRequest,
+    instrument_of,
+)
 from music_trainer.services.youtube import DownloadProgress, ProgressCallback, YouTubeError
 from music_trainer.video_ids import watch_url
 
@@ -132,6 +148,8 @@ class FakeStemSeparator:
 
     def __init__(self) -> None:
         self.model = "fake"
+        self.names: tuple[str, ...] = FAKE_STEM_NAMES
+        """The stems it makes."""
         self.separated: list[Path] = []
         self.error: str | None = None
         """When set, separate() raises StemSeparationError with this message."""
@@ -146,19 +164,19 @@ class FakeStemSeparator:
         self, media_path: Path, out_dir: Path, on_progress: StemProgressCallback
     ) -> StemSet:
         self.separated.append(media_path)
-        (out_dir / f"{FAKE_STEM_NAMES[0]}.flac").write_bytes(FAKE_FLAC)
+        (out_dir / f"{self.names[0]}.flac").write_bytes(FAKE_FLAC)
         on_progress(0.5)
         self.started.set()
         self.release.wait(timeout=10)
         if self.error:
             raise StemSeparationError(self.error)
-        for name in FAKE_STEM_NAMES[1:]:
+        for name in self.names[1:]:
             (out_dir / f"{name}.flac").write_bytes(FAKE_FLAC)
         return StemSet(
             model=self.model,
             sample_rate=44100,
             duration=19,
-            stems=[StemInfo(name=n, file=f"{n}.flac", rms=0.1) for n in FAKE_STEM_NAMES],
+            stems=[StemInfo(name=n, file=f"{n}.flac", rms=0.1) for n in self.names],
         )
 
     def stop(self) -> None:
@@ -186,6 +204,55 @@ class FakeChordDetector:
             Chord(start=start, end=end, label="C:maj" if i % 2 == 0 else "G:maj")
             for i, (start, end) in enumerate(itertools.pairwise(bounds))
         ]
+
+
+class FakeTranscriber:
+    """Stands in for WorkerTranscriber: three notes, instant."""
+
+    def __init__(self) -> None:
+        self.requests: list[TranscriptionRequest] = []
+        self.error: str | None = None
+        """When set, transcribe() raises TranscriptionError with this message."""
+        self.release = threading.Event()
+        """transcribe() waits for this event after reporting half done; set by default."""
+        self.release.set()
+        self.started = threading.Event()
+        self.stopped = 0
+
+    def transcribe(
+        self, request: TranscriptionRequest, on_progress: TranscriptionProgressCallback
+    ) -> Transcription:
+        self.requests.append(request)
+        on_progress(0.5)
+        self.started.set()
+        self.release.wait(timeout=10)
+        if self.error:
+            raise TranscriptionError(self.error)
+        instrument = instrument_of(request.source)
+        tab = instrument == "guitar"
+        notes = [
+            TranscribedNote(
+                start=0.5, end=1.0, pitch=64, string=1 if tab else None, fret=0 if tab else None
+            ),
+            TranscribedNote(
+                start=1.0, end=1.5, pitch=67, string=1 if tab else None, fret=3 if tab else None
+            ),
+            TranscribedNote(
+                start=1.5, end=2.5, pitch=52, string=4 if tab else None, fret=2 if tab else None
+            ),
+        ]
+        return Transcription(
+            method=f"fake:{request.method}",
+            source=request.source,
+            instrument=instrument,
+            tuning=[40, 45, 50, 55, 59, 64] if tab else [],
+            notes=notes,
+        )
+
+    def stop(self) -> None:
+        self.stopped += 1
+        self.release.set()
+        self.error = self.error or "Transcription was stopped"
 
 
 @contextmanager
@@ -242,6 +309,19 @@ def wait_for_chords(
             return state
         time.sleep(0.02)
     raise AssertionError(f"chord detection of {video_id} did not finish within {timeout} s")
+
+
+def wait_for_transcription(
+    client: TestClient, video_id: str, source: str, method: str, timeout: float = 5.0
+) -> dict:
+    """Poll a transcription until it is no longer queued or running; return the final state."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        state = client.get(f"/api/library/{video_id}/transcriptions/{source}/{method}").json()
+        if state["status"] not in ("queued", "analyzing"):
+            return state
+        time.sleep(0.02)
+    raise AssertionError(f"transcription of {video_id} did not finish within {timeout} s")
 
 
 def wait_for_stems(client: TestClient, video_id: str, timeout: float = 5.0) -> dict:
