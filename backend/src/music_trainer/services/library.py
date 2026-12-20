@@ -7,7 +7,7 @@
     <library>/<video_id>/beat_activations.npz  beat network output, decoded with each user's hints
     <library>/<video_id>/stems/          separated instruments: stems.json (StemSet), one FLAC each
     <library>/<video_id>/chords-<grid>.json  ChordAnalysis: the chords on one beat grid
-    <library>/<video_id>/transcriptions/<stem>.<method>.json  Transcription: a stem's notes
+    <library>/<video_id>/transcriptions/<stem>.<method>.<tuning>.json  Transcription: a stem's notes
     <library>/.staging/<video_id>/       downloads in progress, moved into place when done
 
 What belongs to a user (their library, presets, player settings, beat grid fixes) is in the
@@ -34,6 +34,7 @@ from music_trainer.models import (
     GRID_KEY_PATTERN,
     STEM_NAME_PATTERN,
     TRANSCRIPTION_METHOD_PATTERN,
+    TUNING_PATTERN,
     BeatAnalysis,
     ChordAnalysis,
     StemSet,
@@ -48,6 +49,7 @@ logger = logging.getLogger(__name__)
 _GRID_KEY_RE = re.compile(GRID_KEY_PATTERN)
 _STEM_NAME_RE = re.compile(STEM_NAME_PATTERN)
 _METHOD_RE = re.compile(TRANSCRIPTION_METHOD_PATTERN)
+_TUNING_RE = re.compile(TUNING_PATTERN)
 
 
 def require_grid_key(grid: str) -> str:
@@ -57,13 +59,15 @@ def require_grid_key(grid: str) -> str:
     return grid
 
 
-def _transcription_file(source: str, method: str) -> str:
-    # both become part of a file name: fullmatch, since match would allow a newline at the end
+def _transcription_file(source: str, method: str, tuning: str) -> str:
+    # they become part of a file name: fullmatch, since match would allow a newline at the end
     if _STEM_NAME_RE.fullmatch(source) is None:
         raise ValueError(f"Invalid stem name: {source!r}")
     if _METHOD_RE.fullmatch(method) is None:
         raise ValueError(f"Invalid transcription method: {method!r}")
-    return f"{source}.{method}.json"
+    if _TUNING_RE.fullmatch(tuning) is None:
+        raise ValueError(f"Invalid tuning: {tuning!r}")
+    return f"{source}.{method}.{tuning}.json"
 
 
 ModelT = TypeVar("ModelT", bound=BaseModel)
@@ -176,31 +180,39 @@ class Library:
         file_name = self.CHORDS_FILE.format(grid=require_grid_key(chords.grid))
         self._write_text(video_id, file_name, chords.model_dump_json())
 
-    def read_transcription(self, video_id: str, source: str, method: str) -> Transcription | None:
-        """The notes of the stem `source` by the transcription method `method`."""
+    def read_transcription(
+        self, video_id: str, source: str, method: str, tuning: str = "standard"
+    ) -> Transcription | None:
+        """The notes of the stem `source` by `method`, with the tab in `tuning`."""
         folder = self._video_dir(video_id) / self.TRANSCRIPTIONS_DIR
-        return self._read_json(folder / _transcription_file(source, method), Transcription)
+        return self._read_json(folder / _transcription_file(source, method, tuning), Transcription)
 
     def write_transcription(self, video_id: str, method: str, transcription: Transcription) -> None:
         if not self.contains(video_id):
             raise VideoNotInLibraryError(video_id)
         folder = self._video_dir(video_id) / self.TRANSCRIPTIONS_DIR
         folder.mkdir(exist_ok=True)
-        target = folder / _transcription_file(transcription.source, method)
+        name = _transcription_file(transcription.source, method, transcription.tuning_name)
+        target = folder / name
         partial = target.with_name(target.name + ".part")
         partial.write_text(transcription.model_dump_json(), encoding="utf-8")
         partial.replace(target)
 
-    def list_transcriptions(self, video_id: str) -> list[tuple[str, str]]:
-        """(stem, method) of every stored transcription."""
+    def list_transcriptions(self, video_id: str) -> list[tuple[str, str, str]]:
+        """(stem, method, tuning) of every stored transcription."""
         folder = self._video_dir(video_id) / self.TRANSCRIPTIONS_DIR
         if not folder.is_dir():
             return []
         found = []
         for path in sorted(folder.glob("*.json")):
-            source, _, method = path.stem.partition(".")
-            if _STEM_NAME_RE.fullmatch(source) and _METHOD_RE.fullmatch(method):
-                found.append((source, method))
+            parts = path.stem.split(".")
+            if (
+                len(parts) == 3
+                and _STEM_NAME_RE.fullmatch(parts[0])
+                and _METHOD_RE.fullmatch(parts[1])
+                and _TUNING_RE.fullmatch(parts[2])
+            ):
+                found.append((parts[0], parts[1], parts[2]))
         return found
 
     def stem_paths(self, video_id: str, names: Sequence[str]) -> list[Path]:

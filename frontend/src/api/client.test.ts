@@ -122,9 +122,12 @@ describe('api client', () => {
       'guitab',
       'gp5',
       { beatsPerBar: 3, tempoBpm: null, barStarts: [], steadyTempo: false },
+      { tuning: 'drop-d', minConfidence: 0.6 },
     )
     const [url, init] = fetchMock.mock.calls[0]
-    expect(url).toBe('/api/library/jNQXAC9IVRw/transcriptions/guitar/guitab/export?format=gp5')
+    expect(url).toBe(
+      '/api/library/jNQXAC9IVRw/transcriptions/guitar/guitab/export?format=gp5&tuning=drop-d&minConfidence=0.6',
+    )
     expect(JSON.parse(init.body).beatsPerBar).toBe(3)
     expect(fileName).toBe('Café - guitar.gp5')
     expect(blob.size).toBe(3)

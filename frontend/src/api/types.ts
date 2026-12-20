@@ -194,8 +194,10 @@ export interface TranscribedNote {
   /** Guitar and bass: the string, 1 = the highest, as on a tab. */
   string: number | null
   fret: number | null
-  /** How sure the model was, 0–1. */
+  /** How sure the model was of the note, 0–1 (Guitab: its onset probability). */
   confidence: number
+  /** Guitab: how sure it was of the string, 0–1 (low: another string is as likely). */
+  stringConfidence: number | null
 }
 
 /** The notes of one stem by one method. */
@@ -206,6 +208,8 @@ export interface Transcription {
   /** Transcribed from the whole song; only the stem's instrument kept. */
   fromMix: boolean
   instrument: TranscriptionInstrument
+  /** The tuning the tab is written in (an id of TranscriptionOverview.tunings). */
+  tuningName: string
   /** Guitar and bass: MIDI pitches of the open strings, lowest first. */
   tuning: number[]
   /** How far the recording is from A440 (corrected before transcribing). */
@@ -228,17 +232,29 @@ export interface TranscriptionMethod {
   licence: string
 }
 
+/** A tuning a guitar or bass tab can be written in. */
+export interface Tuning {
+  id: string
+  name: string
+  /** Open strings, lowest first (MIDI pitches). */
+  guitar: number[]
+  bass: number[]
+}
+
 export interface TranscriptionOverview {
   methods: TranscriptionMethod[]
   /** The method chosen first for each instrument. */
   defaults: Record<TranscriptionInstrument, string>
-  results: { source: string; method: string; status: AnalysisStatus }[]
+  /** The first is standard tuning. */
+  tunings: Tuning[]
+  results: { source: string; method: string; tuning: string; status: AnalysisStatus }[]
 }
 
 export interface TranscriptionState {
   videoId: string
   source: string
   method: string
+  tuning: string
   status: AnalysisStatus
   /** Share done (0–1) while 'analyzing'. */
   progress: number | null

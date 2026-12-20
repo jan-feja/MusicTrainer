@@ -1,4 +1,5 @@
 import { ProgressBar } from '../../components/ProgressBar'
+import { SURE_SHARES } from './tab'
 import type { Tab } from './useTab'
 import styles from './TabControls.module.css'
 
@@ -56,6 +57,21 @@ export function TabControls({ tab }: { tab: Tab }) {
               </option>
             ))}
           </select>
+          {tab.tunings.length > 0 && (
+            <select
+              className={styles.select}
+              value={tab.tuning?.id ?? 'standard'}
+              onChange={(event) => tab.selectTuning(event.target.value)}
+              aria-label="Tuning"
+              title="How the guitar (or bass) is tuned in this song: the tab is written in it, and Guitab hears the notes below standard tuning's low E"
+            >
+              {tab.tunings.map((tuning) => (
+                <option key={tuning.id} value={tuning.id}>
+                  {tuning.name}
+                </option>
+              ))}
+            </select>
+          )}
           {unavailable.length > 0 && (
             <span
               className={styles.note}
@@ -69,9 +85,42 @@ export function TabControls({ tab }: { tab: Tab }) {
               <ProgressBar value={status.progress} label="Transcribing" />
             </span>
           )}
-          {transcription && (
+          <select
+            className={styles.select}
+            value={tab.sureShare}
+            onChange={(event) => tab.setSureShare(Number(event.target.value))}
+            aria-label="Notes to show"
+            title="Hide the notes the model was less sure of. On separated guitar stems the surest quarter is right about 3 times in 4, all notes about half the time"
+          >
+            {SURE_SHARES.map((share) => (
+              <option key={share} value={share}>
+                {share === 1 ? 'All notes' : `Surest ${Math.round(share * 100)} %`}
+              </option>
+            ))}
+          </select>
+          <span className={styles.toggleGroup} role="group" aria-label="Write on the notes">
+            {(['frets', 'notes'] as const).map((labels) => (
+              <button
+                key={labels}
+                type="button"
+                className="button button-small"
+                aria-pressed={tab.labels === labels}
+                onClick={() => tab.setLabels(labels)}
+                title={
+                  labels === 'frets'
+                    ? 'Write the fret on each note'
+                    : 'Write the note name on each note (needs no tuning)'
+                }
+              >
+                {labels === 'frets' ? 'Frets' : 'Notes'}
+              </button>
+            ))}
+          </span>
+          {transcription && tab.shown && (
             <span className={styles.note} title="Tuning was corrected to A440 before transcribing">
-              {transcription.notes.length} notes
+              {tab.shown.notes === tab.shown.of
+                ? `${tab.shown.of} notes`
+                : `${tab.shown.notes} of ${tab.shown.of} notes`}
               {Math.abs(transcription.tuningCents) >= 5 &&
                 ` · recording ${Math.abs(Math.round(transcription.tuningCents))} cents ${transcription.tuningCents > 0 ? 'sharp' : 'flat'}`}
             </span>
@@ -91,7 +140,7 @@ export function TabControls({ tab }: { tab: Tab }) {
             className="button button-small"
             onClick={() => tab.exportFile('gp5')}
             disabled={!tab.canExport || tab.exporting !== null}
-            title="Download as a Guitar Pro 5 file (opens in Guitar Pro, TuxGuitar, MuseScore); bars from your beat grid"
+            title="Download the shown notes as a Guitar Pro 5 file (opens in Guitar Pro, TuxGuitar, MuseScore); bars from your beat grid"
           >
             {tab.exporting === 'gp5' ? 'Exporting…' : 'Guitar Pro'}
           </button>
@@ -100,7 +149,7 @@ export function TabControls({ tab }: { tab: Tab }) {
             className="button button-small"
             onClick={() => tab.exportFile('midi')}
             disabled={!tab.canExport || tab.exporting !== null}
-            title="Download as MIDI, timed like the recording (lines up in a DAW)"
+            title="Download the shown notes as MIDI, timed like the recording (lines up in a DAW)"
           >
             {tab.exporting === 'midi' ? 'Exporting…' : 'MIDI'}
           </button>

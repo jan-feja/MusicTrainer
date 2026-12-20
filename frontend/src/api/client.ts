@@ -375,9 +375,11 @@ export const api = {
     videoId: string,
     source: string,
     method: string,
+    tuning: string,
     signal?: AbortSignal,
   ): Promise<TranscriptionState> {
-    return request(transcriptionPath(videoId, source, method), { signal })
+    const query = new URLSearchParams({ tuning })
+    return request(`${transcriptionPath(videoId, source, method)}?${query}`, { signal })
   },
 
   /**
@@ -388,24 +390,34 @@ export const api = {
     videoId: string,
     source: string,
     method: string,
-    options: { force?: boolean; signal?: AbortSignal } = {},
+    options: { tuning?: string; force?: boolean; signal?: AbortSignal } = {},
   ): Promise<TranscriptionState> {
-    const query = options.force ? '?force=true' : ''
-    return request(`${transcriptionPath(videoId, source, method)}${query}`, {
+    const query = new URLSearchParams({ tuning: options.tuning ?? 'standard' })
+    if (options.force) query.set('force', 'true')
+    return request(`${transcriptionPath(videoId, source, method)}?${query}`, {
       method: 'POST',
       signal: options.signal,
     })
   },
 
-  /** The transcription as a Guitar Pro 5 or MIDI file, its bars on the user's beat grid. */
+  /**
+   * The transcription as a Guitar Pro 5 or MIDI file, its bars on the user's beat grid;
+   * notes less sure than `minConfidence` are left out.
+   */
   async exportTranscription(
     videoId: string,
     source: string,
     method: string,
     format: TranscriptionExportFormat,
     hints: BeatGridHints | null,
+    options: { tuning?: string; minConfidence?: number } = {},
   ): Promise<{ blob: Blob; fileName: string }> {
-    const path = `${transcriptionPath(videoId, source, method)}/export?format=${format}`
+    const query = new URLSearchParams({
+      format,
+      tuning: options.tuning ?? 'standard',
+      minConfidence: String(options.minConfidence ?? 0),
+    })
+    const path = `${transcriptionPath(videoId, source, method)}/export?${query}`
     const response = await fetch(`${API_BASE}${path}`, sendJson('POST', hints))
     if (!response.ok) {
       throw new ApiError(await readErrorMessage(response), response.status)

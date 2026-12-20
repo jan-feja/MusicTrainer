@@ -26,6 +26,35 @@ GUITAR_TUNING = (40, 45, 50, 55, 59, 64)
 """Standard tuning, lowest string first: E2 A2 D3 G3 B3 E4."""
 BASS_TUNING = (28, 33, 38, 43)
 """E1 A1 D2 G2."""
+
+
+@dataclass(frozen=True)
+class Tuning:
+    name: str
+    guitar: tuple[int, ...]
+    """Open strings, lowest first (MIDI pitches)."""
+    bass: tuple[int, ...]
+
+
+TUNINGS: dict[str, Tuning] = {
+    "standard": Tuning("Standard (E A D G B E)", GUITAR_TUNING, BASS_TUNING),
+    "half-step-down": Tuning(
+        "Half step down (Eb Ab Db Gb Bb Eb)", (39, 44, 49, 54, 58, 63), (27, 32, 37, 42)
+    ),
+    "full-step-down": Tuning(
+        "Full step down (D G C F A D)", (38, 43, 48, 53, 57, 62), (26, 31, 36, 41)
+    ),
+    "drop-d": Tuning("Drop D (D A D G B E)", (38, 45, 50, 55, 59, 64), (26, 33, 38, 43)),
+    "drop-c-sharp": Tuning(
+        "Drop C# (C# G# C# F# A# D#)", (37, 44, 49, 54, 58, 63), (25, 32, 37, 42)
+    ),
+    "drop-c": Tuning("Drop C (C G C F A D)", (36, 43, 48, 53, 57, 62), (24, 31, 36, 41)),
+    "two-steps-down": Tuning(
+        "Two steps down (C F Bb Eb G C)", (36, 41, 46, 51, 55, 60), (24, 29, 34, 39)
+    ),
+}
+"""Tunings the tab can be written in; the guitar's strings as a tab lists them, lowest first."""
+
 MAX_FRET = 20
 CHORD_WINDOW = 0.035
 
@@ -38,6 +67,7 @@ _MOVE_GAP = 0.3  # seconds: moves after a pause cost half
 _OPEN_BONUS = 0.4  # open strings are easy
 _MAX_PLAYABLE_SPAN = 5  # frets between the lowest and highest fretted note of a chord
 _MAX_FINGERINGS = 400
+_PREFERRED_BONUS = 4.0  # a string the model heard outweighs a stretch of a fret or two
 
 
 @dataclass(frozen=True)
@@ -46,6 +76,9 @@ class PlainNote:
     offset: float
     pitch: int
     confidence: float = 1.0
+    preferred_string: int | None = None
+    """The string a model heard the note on (1 = the highest), if any: kept where playable."""
+    string_confidence: float | None = None
 
 
 @dataclass(frozen=True)
@@ -57,6 +90,7 @@ class FingeredNote:
     """1 = the highest string, as on a tab."""
     fret: int
     confidence: float = 1.0
+    string_confidence: float | None = None
 
 
 Fingering = tuple[tuple[int, int], ...]
@@ -105,6 +139,24 @@ def _shape_cost(combo: Fingering) -> tuple[float, float]:
     return cost, float(np.mean(frets))
 
 
+def _with_preferences(
+    shape: list[tuple[float, float]],
+    options: list[Fingering],
+    preferred: list[int | None],
+    tuning: Sequence[int],
+) -> list[tuple[float, float]]:
+    """Shape costs lowered for every note on the string a model heard it on."""
+    out = []
+    for (cost, position), combo in zip(shape, options, strict=True):
+        kept = sum(
+            1
+            for (s, _), want in zip(combo, preferred, strict=True)
+            if s >= 0 and want is not None and len(tuning) - s == want
+        )
+        out.append((cost - _PREFERRED_BONUS * kept, position))
+    return out
+
+
 def _playable(pitches: Sequence[int], tuning: Sequence[int], max_fret: int) -> bool:
     for combo in _fingerings(pitches, tuning, max_fret):
         if any(s < 0 for s, _ in combo):
@@ -147,6 +199,11 @@ def assign_frets(
     groups = group_chords(notes)
     options = [_fingerings([notes[i].pitch for i in g], tuning, max_fret) for g in groups]
     shapes = [[_shape_cost(c) for c in opts] for opts in options]
+    if any(n.preferred_string is not None for n in notes):
+        shapes = [
+            _with_preferences(shape, opts, [notes[i].preferred_string for i in group], tuning)
+            for shape, opts, group in zip(shapes, options, groups, strict=True)
+        ]
     score = np.array([cost for cost, _ in shapes[0]])
     back: list[list[int]] = []
     for k in range(1, len(groups)):
@@ -181,6 +238,7 @@ def assign_frets(
                         string=len(tuning) - s,
                         fret=f,
                         confidence=n.confidence,
+                        string_confidence=n.string_confidence,
                     )
                 )
     return sorted(out, key=lambda n: (n.onset, -n.string))

@@ -8,6 +8,7 @@ import {
   ROW,
   fretLabels,
   laneHeight,
+  noteLabel,
   notesAt,
   notesInView,
   pitchName,
@@ -23,6 +24,12 @@ export interface TabLaneData {
   sourceLabel: string
   /** e.g. 'Guitab'. */
   methodName: string
+  /** The notes to show (the surest ones, if the user chose so); null until transcribed. */
+  notes: readonly TranscribedNote[] | null
+  /** Write frets or note names on the notes. */
+  labels: 'frets' | 'notes'
+  /** The tuning, unless standard (e.g. 'Drop D (D A D G B E)'). */
+  tuningName: string | null
 }
 
 function isTab(transcription: Transcription): boolean {
@@ -44,6 +51,11 @@ export function TabLaneHeader({ data }: { data: TabLaneData }) {
         <span className={styles.title}>{tab || !transcription ? 'Tab' : 'Notes'}</span>
         <span className={styles.source}>{data.sourceLabel}</span>
         <span className={styles.method}>{data.methodName}</span>
+        {tab && data.tuningName && (
+          <span className={styles.method} title={data.tuningName}>
+            {data.tuningName.split(' (')[0]}
+          </span>
+        )}
       </span>
       {tab && (
         <span className={styles.strings} aria-hidden="true">
@@ -88,7 +100,7 @@ export function TabLane({ data, view, currentTime }: TabLaneProps) {
       </div>
     )
   }
-  const notes = status.transcription.notes
+  const notes = data.notes ?? status.transcription.notes
   return (
     <div
       ref={laneRef}
@@ -99,19 +111,30 @@ export function TabLane({ data, view, currentTime }: TabLaneProps) {
       {isTab(status.transcription) ? (
         <>
           <StringLines strings={status.transcription.tuning.length} />
-          <TabNotes notes={notes} start={view.start} end={view.end} width={width} />
+          <TabNotes
+            notes={notes}
+            start={view.start}
+            end={view.end}
+            width={width}
+            labels={data.labels}
+          />
           <TabNotes
             notes={notesAt(notes, currentTime)}
             start={view.start}
             end={view.end}
             width={width}
+            labels={data.labels}
             playing
           />
         </>
       ) : (
         <RollNotes notes={notes} start={view.start} end={view.end} currentTime={currentTime} />
       )}
-      {notes.length === 0 && <span className={styles.message}>No notes found</span>}
+      {notes.length === 0 && (
+        <span className={styles.message}>
+          {status.transcription.notes.length === 0 ? 'No notes found' : 'No notes this sure'}
+        </span>
+      )}
     </div>
   )
 }
@@ -166,8 +189,9 @@ interface NotesProps {
 }
 
 interface TabNotesProps extends NotesProps {
-  /** The lane's width in pixels: decides which fret numbers fit. */
+  /** The lane's width in pixels: decides which labels fit. */
   width: number
+  labels: 'frets' | 'notes'
   /** The notes sounding now: drawn over the others, lit, all numbered. */
   playing?: boolean
 }
@@ -178,27 +202,28 @@ const TabNotes = memo(function TabNotes({
   start,
   end,
   width,
+  labels,
   playing = false,
 }: TabNotesProps) {
   const length = end - start
   if (length <= 0) return null
   const shown = notesInView(notes, start, end)
-  const labels = playing
+  const labelled = playing
     ? shown.map((note) => note.start >= start)
     : shown.length <= MAX_LABELLED_NOTES && width > 0
-      ? fretLabels(shown, start, width / length)
+      ? fretLabels(shown, start, width / length, labels)
       : shown.map(() => false)
-  const hidden = labels.some((labelled, i) => !labelled && shown[i].start >= start)
+  const hidden = labelled.some((on, i) => !on && shown[i].start >= start)
   const percent = (time: number) => ((time - start) / length) * 100
   return (
     <>
-      {hidden && !playing && <span className={styles.hint}>Zoom in to read every fret</span>}
+      {hidden && !playing && <span className={styles.hint}>Zoom in to read every note</span>}
       {shown.map((note, i) => {
         if (note.string === null || note.fret === null) return null
         const top = PAD + (note.string - 1) * ROW + ROW / 2
         const left = Math.max(0, percent(note.start))
         const right = Math.min(100, percent(note.end))
-        const title = `${pitchName(note.pitch)}: string ${note.string}, fret ${note.fret} (${note.start.toFixed(2)} s)`
+        const title = noteTitle(note)
         return (
           <span
             key={`${note.start}:${note.string}`}
@@ -211,9 +236,9 @@ const TabNotes = memo(function TabNotes({
               className={styles.sustain}
               style={{ left: `${left}%`, width: `${Math.max(0, right - left)}%` }}
             />
-            {labels[i] && (
+            {labelled[i] && (
               <span className={styles.fret} style={{ left: `${percent(note.start)}%` }}>
-                {note.fret}
+                {noteLabel(note, labels)}
               </span>
             )}
           </span>
@@ -222,6 +247,20 @@ const TabNotes = memo(function TabNotes({
     </>
   )
 })
+
+function percentText(value: number): string {
+  return `${Math.round(value * 100)} %`
+}
+
+/** A note's tooltip: what, where, and how sure. */
+function noteTitle(note: TranscribedNote): string {
+  const string =
+    note.stringConfidence === null ? '' : ` (string ${percentText(note.stringConfidence)} sure)`
+  return (
+    `${pitchName(note.pitch)}: string ${note.string}, fret ${note.fret}${string}; ` +
+    `${note.start.toFixed(2)} s, ${percentText(note.confidence)} sure`
+  )
+}
 
 /** Other stems: each note a bar at its pitch, the ones sounding now lit. */
 function RollNotes({ notes, start, end, currentTime }: NotesProps & { currentTime: number }) {
@@ -248,7 +287,7 @@ function RollNotes({ notes, start, end, currentTime }: NotesProps & { currentTim
               height: Math.max(2, rowHeight - 1),
               opacity: playing ? 1 : 0.45 + 0.55 * note.confidence,
             }}
-            title={`${pitchName(note.pitch)} (${note.start.toFixed(2)} s)`}
+            title={`${pitchName(note.pitch)}: ${note.start.toFixed(2)} s, ${percentText(note.confidence)} sure`}
           />
         )
       })}

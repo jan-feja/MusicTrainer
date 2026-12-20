@@ -2,7 +2,7 @@
 
 Follow-up to `docs/transcription-and-sections.md` on the branch `experiment/transcription-and-sections` ("the earlier report" below), which compared Basic Pitch and YourMT3+ but put nothing into the app. This page picks the methods for the app, with the focus on guitar, measures them, and describes what was built. Scripts: [../experiments/transcription_methods/](../experiments/transcription_methods/); numbers: [../experiments/results/transcription_methods.json](../experiments/results/transcription_methods.json).
 
-> **Status (5 December 2026):** in the app (uncommitted on `main`): Guitab and Basic Pitch run on the stems, MuScriptor is built in as an option but not measured (its weights are gated: it needs your Hugging Face login).
+> **Status (5 December 2026):** in the app on `main`: Guitab and Basic Pitch run on the stems, MuScriptor is built in as an option but not measured (its weights are gated: it needs your Hugging Face login). Second round (uncommitted): a **tuning** setting, **"surest N %"** to see only the notes the model is sure of, note names instead of frets ([Sure notes and tunings](#sure-notes-and-tunings)).
 
 ## Summary
 
@@ -85,20 +85,42 @@ On the laptop CPU, a 4-minute song: Guitab ~15 s, Basic Pitch ~5 s, plus decodin
 
 ## In the app
 
-**Use it:** open a song once its stems are separated, switch **Tab** on (the row under Stems), pick the stem and the method. The first time, the stem is transcribed on the server (seconds for Guitab and Basic Pitch); the result is kept with the song and shared by everyone who has it. The tab lane appears under the timeline (also with the stems off): one line per string with the fret numbers, a bar as long as each note rings, the notes playing now lit; it zooms and scrolls with the timeline, and loops and the playhead run through it. Zoomed out it shows only where the notes are ("Zoom in to read every fret"; numbers that would overlap are left out). Bass gets a 4-string tab, other stems a piano roll. Fainter notes are the ones the model was less sure of. **Guitar Pro** and **MIDI** download the transcription with its bars on your beat grid (your ½× / 2× and bar-start fixes included): the .gp5 opens in Guitar Pro, TuxGuitar and MuseScore; the MIDI keeps the recording's timing (a tempo change on every beat), so it lines up with the audio in a DAW. **Again** transcribes once more (needs an account). The last method chosen per instrument is remembered in the browser.
+**Use it:** open a song once its stems are separated, switch **Tab** on (the row under Stems), pick the stem and the method. The first time, the stem is transcribed on the server (seconds for Guitab and Basic Pitch); the result is kept with the song and shared by everyone who has it. The tab lane appears under the timeline (also with the stems off): one line per string with the fret numbers, a bar as long as each note rings, the notes playing now lit; it zooms and scrolls with the timeline, and loops and the playhead run through it. Zoomed out it shows only where the notes are ("Zoom in to read every note"; labels that would overlap are left out). Bass gets a 4-string tab, other stems a piano roll. Fainter notes are the ones the model was less sure of; **Surest N %** hides the rest, **Notes** writes note names instead of frets, and the **tuning** select writes the tab for a guitar tuned lower ([below](#sure-notes-and-tunings)). **Guitar Pro** and **MIDI** download the transcription with its bars on your beat grid (your ½× / 2× and bar-start fixes included): the .gp5 opens in Guitar Pro, TuxGuitar and MuseScore; the MIDI keeps the recording's timing (a tempo change on every beat), so it lines up with the audio in a DAW. **Again** transcribes once more (needs an account). The last method chosen per instrument is remembered in the browser.
 
 **Pipeline** (backend `services/transcription_worker.py`, in its own process like the stem separation):
 1. The stem is decoded to mono (MuScriptor "whole song": the video's audio).
 2. **Tuning:** measured with librosa; a recording more than 5 cents off A440 is resampled to A440 first and the notes' times scaled back. The earlier report found a quarter-tone-off recording loses up to 3/4 of its notes without this. The tab controls show "recording N cents sharp/flat".
-3. The method finds the notes. Guitab: strings and frets from the network ([services/guitab.py](../backend/src/music_trainer/services/guitab.py), a trimmed copy of its MIT code; weights from Hugging Face, pinned revision and checksum). Basic Pitch: its ONNX network on onnxruntime with a port of its note decoding ([services/basic_pitch.py](../backend/src/music_trainer/services/basic_pitch.py); the `basic-pitch` package would install TensorFlow, which pins numpy < 2). MuScriptor: the `muscriptor` package, restricted to the stem's instrument groups (guitar stem: acoustic, clean electric, distorted electric guitar); on the whole song unrestricted, keeping the notes of the stem's groups.
+3. The method finds the notes. Guitab: strings and frets from the network (for a lower tuning the audio is raised first, below) ([services/guitab.py](../backend/src/music_trainer/services/guitab.py), a trimmed copy of its MIT code; weights from Hugging Face, pinned revision and checksum). Basic Pitch: its ONNX network on onnxruntime with a port of its note decoding ([services/basic_pitch.py](../backend/src/music_trainer/services/basic_pitch.py); the `basic-pitch` package would install TensorFlow, which pins numpy < 2). MuScriptor: the `muscriptor` package, restricted to the stem's instrument groups (guitar stem: acoustic, clean electric, distorted electric guitar); on the whole song unrestricted, keeping the notes of the stem's groups.
 4. Guitar and bass notes without strings get them from the fingering search ([services/tablature.py](../backend/src/music_trainer/services/tablature.py), from the earlier experiments): chords no hand can play first lose the fewest notes, then a Viterbi search picks positions by stretch, height and hand movement.
-5. Stored as `data/library/<video>/transcriptions/<stem>.<method>.json`; separating the song again deletes them (they were made from the old stems).
+5. Stored as `data/library/<video>/transcriptions/<stem>.<method>.<tuning>.json`; separating the song again deletes them (they were made from the old stems). Files of the first round (`<stem>.<method>.json`, a confidence that ranked notes worse) are ignored: the stem is transcribed again when asked.
 
 Export ([services/notation.py](../backend/src/music_trainer/services/notation.py)): onsets snap to sixteenths or triplets per beat on the user's grid, bars follow the grid's bar starts, Guitar Pro 5 with pyguitarpro; from the earlier report's notation experiment (87–100 % of correctly found notes at the exact score position).
 
-**API:** `GET /api/library/{id}/transcriptions` (methods and results), `GET|POST /api/library/{id}/transcriptions/{stem}/{method}` (state / start; `?force=true` again, account needed), `POST .../{stem}/{method}/export?format=gp5|midi` with the user's grid fixes as the body.
+**API:** `GET /api/library/{id}/transcriptions` (methods, tunings and results), `GET|POST /api/library/{id}/transcriptions/{stem}/{method}?tuning=drop-d` (state / start; `&force=true` again, account needed), `POST .../{stem}/{method}/export?format=gp5|midi&tuning=...&minConfidence=0.6` with the user's grid fixes as the body.
 
 **Settings:** `MUSIC_TRAINER_TRANSCRIPTION_DEVICE` (`cpu` or `cuda`), `MUSIC_TRAINER_MUSCRIPTOR_MODEL` (`small`, `medium`, `large`).
+
+### Sure notes and tunings
+For help with transcribing by ear: listen to the guitar stem, see only the notes the model is sure of, in the guitar's tuning.
+
+**How sure a note is.** Every note carries a confidence. Which score tells right notes from wrong ones best was measured on notes with known answers ([calibrate_confidence.py](../experiments/transcription_methods/calibrate_confidence.py); [numbers](../experiments/results/transcription_confidence.json)): for Guitab its **onset probability** at the note's start (average precision 0.70 on separated band stems, 0.95 on clean guitar, 0.38 on real songs), better than the first round's score (0.63 / 0.91 / 0.34) and better than the pitch probability or the note's length. For Basic Pitch, its mean note activation (0.65 / 0.79 / 0.31). The app now stores Guitab's onset probability as the confidence, and how sure it was of the string (tooltip).
+
+**Surest N %** keeps that share of the transcription's notes, the surest first (method-agnostic; the export takes the same notes). Precision of Guitab's notes, and the share of all true notes still found:
+
+| Guitab, notes kept | Separated band stems (synthetic songs) | Clean electric guitar (IDMT) | Real band songs (rough key) |
+|---|---|---|---|
+| all | 55 % right, finds 41 % | 86 % right, finds 80 % | 31 % right |
+| surest 75 % | 62 %, 35 % | 92 %, 65 % | 33 % |
+| surest 50 % | 67 %, 25 % | 94 %, 44 % | 35 % |
+| surest 25 % | 73 %, 14 % | 97 %, 23 % | 42 % |
+
+Hiding unsure notes helps, most on clean guitar; on a separated band stem many confident wrong notes are bleed from other instruments (a keyboard note in the guitar stem is a clear note, just not the guitar's). The threshold is over the whole song: a quiet or busy passage can lose most of its notes at 25–50 %; 75 % is a good start there.
+
+**Tunings:** standard, half step down, full step down (D G C F A D), Drop D, Drop C♯, Drop C, two steps down; for bass the same moved to 4 strings. The tab is written in the tuning (string names in the lane header). Guitab was trained on standard tuning and cannot hear a note below low E: for a lower tuning the audio is raised before transcribing (in the same resampling as the A440 correction) so the lowest string sounds as low E, and the pitches are moved back afterwards. Tunings that are standard moved down as a whole keep Guitab's strings and frets as they are; in drop tunings each note keeps Guitab's string where it is playable in the drop tuning, and the fingering search places the rest (the low string's notes, notes it heard on a fret the tuning does not have). Basic Pitch and MuScriptor hear any pitch: only their fingering uses the tuning. Each tuning is its own transcription (~25 s for Guitab); the chosen tuning is remembered per song.
+
+**Notes** writes note names (D2, A#3) instead of frets: they need no tuning, so they also help to find out how the guitar is tuned.
+
+**Example: Slideshow, the riff from 4:36** (htdemucs_6s guitar stem; [explore_riff.py](../experiments/transcription_methods/explore_riff.py)). In standard tuning the lowest note Guitab found was G2: it cannot write a D below E. Raised a whole step (full step down or Drop D) it finds the low D: D2 on the open sixth string at 4:42.99 (0.63 s, confidence 0.87), and G2 on the sixth string's 5th fret. The guitar stem holds hardly any energy at D2 in this passage; the bass stem does (Demucs may have put the guitar's low D there, or the bass plays it). The notes around 4:39.5–4:41 come out alike in every tuning and agree with Basic Pitch (A3, C4, G3, D4, F3, then C3, D3), so they are the likeliest right. Whether it is Drop D or full step down the audio alone does not settle: the pitches fit both, and Guitab's "open string" calls follow the tuning it is told. Compare the two tabs by ear (and with Notes, which are the same in both).
 
 ### MuScriptor (optional)
 1. Installed in the backend's environment (`pip install muscriptor`, or `pip install -e ".[muscriptor]"`).
@@ -113,7 +135,8 @@ Guitab's weights are **CC BY-NC-SA 4.0** and MuScriptor's **CC BY-NC 4.0**: non-
 ## Open
 - **Better guitar stems:** merge BS-RoFormer SW (branch `experiment/guitar-separation`; GPU) and the guitar split into parts. Guitab gets 0.78 from a clean guitar track against 0.50 from htdemucs_6s, and the split gives one tab per guitar (centre / sides, acoustic / electric), which the tab lane already offers (`guitar_*` stems are transcribed as guitar).
 - **Test MuScriptor** once it is set up: on the same sets (`bench_transcription.py` takes new methods easily); the published numbers put it above Basic Pitch on electric and distorted guitar.
-- **Other tunings:** Guitab knows standard tuning only. Songs tuned half a step down (common in rock and blues) could be pitch-shifted up a semitone before transcribing and the tab labelled E♭ (the tuning correction already resamples).
+- **Finding the tuning automatically:** the lowest note and open-string evidence could suggest one; for now the user chooses (Notes help).
+- **Train Guitab on lower tunings** (or with pitch-shifted data), instead of raising the audio for it.
 - **Drums:** ADTOF (CC BY-NC-SA) found 95 % of the drum hits on the synthetic songs in the earlier report.
 - **Notation view:** an alphaTab view of the exported Guitar Pro file, synced to the player through the beat grid, would show rhythm properly; the lane shows notes in time.
 - **Editing:** correcting wrong notes in the lane.

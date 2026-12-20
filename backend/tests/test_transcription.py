@@ -168,7 +168,7 @@ def test_worker_corrects_a_detuned_recording_and_keeps_its_times(
         spectrum = np.abs(np.fft.rfft(audio[rate * 2 : rate * 3]))
         seen["hz"] = float(np.argmax(spectrum))  # 1 s window: bins are 1 Hz apart
         onset = float(np.argmax(np.abs(audio) > 0.1)) / rate
-        return [(onset, onset + 0.5, 69, None, None, 0.9)]
+        return [transcription_worker.RawNote(onset, onset + 0.5, 69, confidence=0.9)]
 
     monkeypatch.setattr(transcription_worker, "decode_audio", lambda *_: samples)
     monkeypatch.setattr(transcription_worker, "run_basic_pitch", fake_basic_pitch)
@@ -185,6 +185,72 @@ def test_worker_corrects_a_detuned_recording_and_keeps_its_times(
 def test_worker_refuses_guitab_on_a_bass_stem(tmp_path: Path) -> None:
     with pytest.raises(TranscriptionError, match="does not transcribe bass"):
         transcription_worker.transcribe(tmp_path / "bass.flac", "guitab", "bass", tmp_path)
+
+
+def low_d_recording() -> np.ndarray:
+    """D2 (the low string of a guitar tuned a whole step down) from 1 s, 4 s long."""
+    rate = guitab.SAMPLE_RATE
+    t = np.arange(int(4 * rate)) / rate
+    return np.where(t >= 1.0, 0.5 * np.sin(2 * np.pi * 73.416 * t), 0).astype(np.float32)
+
+
+def fake_guitab(heard: dict):
+    """Stands in for Guitab: hears the tone's pitch and plays it as standard tuning would."""
+
+    def run(audio: np.ndarray, models_dir: Path, device: str, progress) -> list:
+        rate = guitab.SAMPLE_RATE
+        spectrum = np.abs(np.fft.rfft(audio[rate * 2 : rate * 3]))
+        pitch = round(12 * np.log2(float(np.argmax(spectrum)) / 440) + 69)
+        heard["pitch"] = pitch
+        onset = float(np.argmax(np.abs(audio) > 0.1)) / rate
+        # the lowest string it can: E2 open is (6, 0); in standard tuning nothing is lower
+        string, fret = next(
+            (s, pitch - o) for s, o in sorted(guitab.OPEN_PITCH.items(), reverse=True) if pitch >= o
+        )
+        return [transcription_worker.RawNote(onset, onset + 0.5, pitch, string, fret, 0.8, 0.9)]
+
+    return run
+
+
+@pytest.mark.parametrize(
+    ("tuning", "string", "fret"),
+    [("full-step-down", 6, 0), ("drop-d", 6, 0)],
+)
+def test_guitab_hears_a_lower_tuning_through_raised_audio(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tuning: str, string: int, fret: int
+) -> None:
+    heard: dict = {}
+    monkeypatch.setattr(transcription_worker, "decode_audio", lambda *_: low_d_recording())
+    monkeypatch.setattr(transcription_worker, "run_guitab", fake_guitab(heard))
+    result = transcription_worker.transcribe(
+        tmp_path / "guitar.flac", "guitab", "guitar", tmp_path, tuning_name=tuning
+    )
+    assert heard["pitch"] == 40  # raised a whole step: low E for Guitab
+    note = result.notes[0]
+    assert note.pitch == 38  # D2 again
+    assert (note.string, note.fret) == (string, fret)
+    assert note.start == pytest.approx(1.0, abs=0.01)
+    assert result.tuning_name == tuning
+    assert result.tuning == list(tablature.TUNINGS[tuning].guitar)
+
+
+def test_standard_tuning_moved_down_keeps_guitabs_strings() -> None:
+    raw = [transcription_worker.RawNote(0.0, 0.5, 45, 6, 7, 0.9)]  # A2 on the low string
+    heard = tuple(p - 2 for p in tablature.GUITAR_TUNING)
+    kept = transcription_worker.in_tuning(raw, tablature.TUNINGS["full-step-down"].guitar, heard)
+    assert (kept[0].string, kept[0].fret) == (6, 7)
+
+
+def test_drop_tunings_keep_guitabs_string_where_playable() -> None:
+    drop_d = tablature.TUNINGS["drop-d"].guitar
+    heard = tuple(p - 2 for p in tablature.GUITAR_TUNING)  # what Guitab's strings mean here
+    raw = [
+        transcription_worker.RawNote(0.0, 0.5, 52, 5, 9, 0.9),  # E3 on the A string: fret 7
+        transcription_worker.RawNote(1.0, 1.5, 45, 5, 2, 0.9),  # A2 on the A string: open
+        transcription_worker.RawNote(2.0, 2.5, 43, 5, 0, 0.9),  # G2 below the A string: moved
+    ]
+    fingered = transcription_worker.in_tuning(raw, drop_d, heard)
+    assert [(n.string, n.fret) for n in fingered] == [(5, 7), (5, 0), (6, 5)]
 
 
 class TestWorkerTranscriber:
@@ -367,11 +433,19 @@ def test_library_stores_transcriptions_and_drops_them_with_new_stems(tmp_path: P
     transcription = guitar_transcription([(0.5, 1, 64, 1, 0)])
     library.write_transcription(VIDEO_ID, "guitab", transcription)
     assert library.read_transcription(VIDEO_ID, "guitar", "guitab") == transcription
-    assert library.list_transcriptions(VIDEO_ID) == [("guitar", "guitab")]
+    lower = transcription.model_copy(update={"tuning_name": "drop-d"})
+    library.write_transcription(VIDEO_ID, "guitab", lower)
+    assert library.read_transcription(VIDEO_ID, "guitar", "guitab", "drop-d") == lower
+    assert library.list_transcriptions(VIDEO_ID) == [
+        ("guitar", "guitab", "drop-d"),
+        ("guitar", "guitab", "standard"),
+    ]
     with pytest.raises(ValueError):
         library.read_transcription(VIDEO_ID, "../guitar", "guitab")
     with pytest.raises(ValueError):
         library.read_transcription(VIDEO_ID, "guitar", "guitab\n")
+    with pytest.raises(ValueError):
+        library.read_transcription(VIDEO_ID, "guitar", "guitab", "../drop-d")
 
     from music_trainer.models import StemSet
 
@@ -409,6 +483,10 @@ class TestTranscriptionApi:
             "other": "basic-pitch",
         }
         assert overview["results"] == []
+        tunings = {t["id"]: t for t in overview["tunings"]}
+        assert overview["tunings"][0]["id"] == "standard"
+        assert tunings["drop-d"]["guitar"] == [38, 45, 50, 55, 59, 64]
+        assert tunings["full-step-down"]["bass"] == [26, 31, 36, 41]
 
     def test_transcribe_a_guitar_stem(
         self, separated: TestClient, fake_transcriber: FakeTranscriber
@@ -427,10 +505,11 @@ class TestTranscriptionApi:
             "string": 1,
             "fret": 0,
             "confidence": 1.0,
+            "stringConfidence": None,
         }
         assert fake_transcriber.requests[0].audio_path.name == "guitar.flac"
         assert separated.get(URL).json()["results"] == [
-            {"source": "guitar", "method": "guitab", "status": "completed"}
+            {"source": "guitar", "method": "guitab", "tuning": "standard", "status": "completed"}
         ]
         # asked again: the stored notes, no new job
         assert separated.post(f"{URL}/guitar/guitab").json()["status"] == "completed"
@@ -457,6 +536,24 @@ class TestTranscriptionApi:
             == "completed"
         )
         assert fake_transcriber.requests[0].audio_path.name == "video.mp4"
+
+    def test_each_tuning_is_its_own_transcription(
+        self, separated: TestClient, fake_transcriber: FakeTranscriber
+    ) -> None:
+        separated.post(f"{URL}/guitar/guitab?tuning=drop-d")
+        state = wait_for_transcription(separated, VIDEO_ID, "guitar", "guitab", tuning="drop-d")
+        assert state["status"] == "completed"
+        assert state["tuning"] == "drop-d"
+        assert fake_transcriber.requests[0].tuning == "drop-d"
+        standard = separated.get(f"{URL}/guitar/guitab").json()
+        assert standard["status"] == "not_started"
+        # other stems have no tab: their tuning is always standard
+        separated.post(f"{URL}/piano/basic-pitch?tuning=drop-d")
+        piano = wait_for_transcription(separated, VIDEO_ID, "piano", "basic-pitch")
+        assert piano["status"] == "completed"
+        assert fake_transcriber.requests[1].tuning == "standard"
+        assert separated.post(f"{URL}/guitar/guitab?tuning=nonsense").status_code == 409
+        assert separated.get(f"{URL}/guitar/guitab?tuning=nonsense").status_code == 409
 
     def test_refusals(self, client: TestClient, separated: TestClient) -> None:
         assert separated.post(f"{URL}/drums/basic-pitch").status_code == 409
@@ -503,6 +600,10 @@ class TestTranscriptionApi:
         assert gp5.headers["content-disposition"].endswith(".gp5")
         song = guitarpro.parse(io.BytesIO(gp5.content))
         assert song.tracks[0].measures[1].header.timeSignature.numerator == 3
+        sure = separated.post(f"{URL}/guitar/guitab/export?format=gp5&minConfidence=1.1")
+        assert sure.status_code == 422
+        nothing = separated.post(f"{URL}/guitar/guitab/export?format=gp5&minConfidence=1")
+        assert nothing.status_code == 200  # the fake's notes are all sure (confidence 1)
         midi = separated.post(f"{URL}/guitar/guitab/export?format=midi")
         assert midi.status_code == 200
         assert midi.headers["content-type"] == "audio/midi"

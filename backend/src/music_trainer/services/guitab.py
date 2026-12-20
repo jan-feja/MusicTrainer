@@ -84,6 +84,10 @@ class FretNote:
     fret: int
     pitch: int
     confidence: float
+    """The onset probability where the note starts: the best of the scores tried at telling
+    right notes from wrong ones (experiments/transcription_methods/calibrate_confidence.py)."""
+    string_confidence: float
+    """Share of the note's pitch probability on its string (low: another string is as likely)."""
 
 
 def compute_cqt(samples: np.ndarray) -> np.ndarray:
@@ -279,7 +283,8 @@ def extract_notes(tab: np.ndarray, onset: np.ndarray, params: dict) -> list[Fret
                         "string": string,
                         "fret": fret,
                         "pitch": OPEN_PITCH[string] + fret,
-                        "confidence": float(max(o[start], active[start])),
+                        "confidence": float(o[start]),
+                        "string_confidence": _string_share(tab, start, col, fret, p["fret_frames"]),
                         "fret_conf": float(tab[start : max(end, start + 1), col, fret + 1].mean()),
                     }
                 )
@@ -300,9 +305,23 @@ def extract_notes(tab: np.ndarray, onset: np.ndarray, params: dict) -> list[Fret
             fret=n["fret"],
             pitch=n["pitch"],
             confidence=round(n["confidence"], 3),
+            string_confidence=round(n["string_confidence"], 3),
         )
         for n in found
     ]
+
+
+def _string_share(tab: np.ndarray, start: int, col: int, fret: int, frames: int) -> float:
+    """Share of the note's pitch probability (on any string, first frames) on its own string."""
+    head = slice(start, min(len(tab), start + frames))
+    pitch = OPEN_PITCH[STRINGS[col]] + fret
+    total = 0.0
+    for other, string in enumerate(STRINGS):
+        other_fret = pitch - OPEN_PITCH[string]
+        if 0 <= other_fret < N_CLASSES - 1:
+            total += float(tab[head, other, other_fret + 1].mean())
+    own = float(tab[head, col, fret + 1].mean())
+    return min(1.0, own / total) if total > 0 else 0.0
 
 
 def _drop_duplicates(notes: list[dict], window: float) -> list[dict]:

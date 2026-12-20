@@ -22,6 +22,7 @@ from music_trainer.api.dependencies import (
 from music_trainer.models import (
     STEM_NAME_PATTERN,
     TRANSCRIPTION_METHOD_PATTERN,
+    TUNING_PATTERN,
     AnalysisStatus,
     BeatGridHints,
     TranscriptionOverview,
@@ -41,6 +42,15 @@ SourceParameter = Annotated[
 MethodParameter = Annotated[
     str,
     PathParameter(pattern=TRANSCRIPTION_METHOD_PATTERN, description="e.g. 'guitab', 'basic-pitch'"),
+]
+
+TuningQuery = Annotated[
+    str,
+    Query(
+        pattern=TUNING_PATTERN,
+        description="How the guitar or bass is tuned (ids in the overview's `tunings`); "
+        "other stems ignore it",
+    ),
 ]
 
 _EXPORTS = {
@@ -66,12 +76,15 @@ def get_transcription(
     source: SourceParameter,
     method: MethodParameter,
     transcription: TranscriptionDependency,
+    tuning: TuningQuery = "standard",
 ) -> TranscriptionState:
     """State of one transcription; contains the notes once it is `completed`."""
     try:
-        return transcription.get_state(video_id, source, method)
+        return transcription.get_state(video_id, source, method, tuning)
     except VideoNotInLibraryError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(error)) from error
+    except TranscriptionUnavailableError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
 
 
 @router.post(
@@ -86,6 +99,7 @@ def start_transcription(
     transcription: TranscriptionDependency,
     user: OptionalUser,
     force: Annotated[bool, Query(description="Transcribe again even if it was done")] = False,
+    tuning: TuningQuery = "standard",
 ) -> TranscriptionState:
     """Transcribe the stem with the method (in the background; poll GET).
 
@@ -95,7 +109,7 @@ def start_transcription(
     if force:
         require_account_to_change(user, "transcribe the stem again")
     try:
-        return transcription.start(video_id, source, method, force=force)
+        return transcription.start(video_id, source, method, force=force, tuning=tuning)
     except VideoNotInLibraryError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(error)) from error
     except TranscriptionUnavailableError as error:
@@ -111,6 +125,16 @@ def export_transcription(
     beats: BeatAnalysisDependency,
     library: LibraryDependency,
     format: Annotated[Literal["gp5", "midi"], Query(description="File format")] = "gp5",
+    tuning: TuningQuery = "standard",
+    min_confidence: Annotated[
+        float,
+        Query(
+            alias="minConfidence",
+            ge=0,
+            le=1,
+            description="Leave out the notes the model was less sure of than this",
+        ),
+    ] = 0.0,
     hints: Annotated[
         BeatGridHints | None, Body(description="The user's beat grid fixes; default: none")
     ] = None,
@@ -120,19 +144,21 @@ def export_transcription(
     409 until the transcription is done or while the beats are not detected.
     """
     try:
-        state = transcription.get_state(video_id, source, method)
+        state = transcription.get_state(video_id, source, method, tuning)
         if state.status is not AnalysisStatus.COMPLETED or state.transcription is None:
             raise HTTPException(status.HTTP_409_CONFLICT, "The stem is not transcribed yet")
+        notes = [n for n in state.transcription.notes if n.confidence >= min_confidence]
+        sure = state.transcription.model_copy(update={"notes": notes})
         grid = beats.grid(video_id, hints or NO_HINTS)
         video = library.get_video(video_id)
         title = video.title if video else video_id
         writer = write_gp5 if format == "gp5" else write_midi
-        data = writer(state.transcription, grid.beats, grid.downbeats, title)
+        data = writer(sure, grid.beats, grid.downbeats, title)
     except VideoNotInLibraryError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(error)) from error
     except BeatsNotDetectedError as error:
         raise HTTPException(status.HTTP_409_CONFLICT, f"{error}; the score needs them") from error
-    except NotationError as error:
+    except (NotationError, TranscriptionUnavailableError) as error:
         raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
     media_type, extension = _EXPORTS[format]
     name = f"{_file_name(title)} - {source}.{extension}"

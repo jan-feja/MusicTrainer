@@ -38,3 +38,8 @@
   color: var(--color-error);
   font-size: 0.8125rem;
 }
+
+.toggleGroup {
+  display: inline-flex;
+  gap: 2px;
+}

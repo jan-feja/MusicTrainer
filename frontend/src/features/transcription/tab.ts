@@ -9,6 +9,7 @@ import type {
   TranscriptionInstrument,
   TranscriptionMethod,
   TranscriptionOverview,
+  Tuning,
 } from '../../api/types'
 import { orderStems, quietStems, stemLabel } from '../stems/stems'
 
@@ -17,44 +18,20 @@ const PITCH_CLASSES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#
 /** Stems without pitched notes to transcribe. */
 const NOT_TRANSCRIBED = new Set(['drums'])
 
-/** More notes than this in view: no fret numbers at all, only where the notes are. */
+/** More notes than this in view: no labels at all, only where the notes are. */
 export const MAX_LABELLED_NOTES = 1500
-
-/** Pixels a fret number takes: ~7 per digit and a little padding. */
-function labelWidth(fret: number): number {
-  return String(fret).length * 7 + 6
-}
-
-/**
- * Which of the notes (in time order) show their fret number at this zoom: a number
- * that would overlap the previous number on its string is left out (its note
- * still shows as a bar). Notes that start before `start` get none.
- */
-export function fretLabels(
-  notes: readonly TranscribedNote[],
-  start: number,
-  pixelsPerSecond: number,
-): boolean[] {
-  const lastRight = new Map<number, number>()
-  return notes.map((note) => {
-    if (note.string === null || note.fret === null || note.start < start) return false
-    const centre = (note.start - start) * pixelsPerSecond
-    const half = labelWidth(note.fret) / 2
-    if (centre - half < (lastRight.get(note.string) ?? -Infinity) + 1) return false
-    lastRight.set(note.string, centre + half)
-    return true
-  })
-}
 
 /** Lane layout in pixels: a tab row per string, padding above and below, a piano roll's height. */
 export const ROW = 14
 export const PAD = 6
 export const ROLL_HEIGHT = 96
+/** A strip under a tab's strings for the "zoom in" hint, so it covers no label. */
+export const HINT_STRIP = 11
 
 /** Height of the lane: one row per string for a tab (6 until the notes are there), else a piano roll. */
 export function laneHeight(transcription: Transcription | null): number {
   const rows = transcription ? transcription.tuning.length : 6
-  return rows > 0 ? rows * ROW + 2 * PAD : ROLL_HEIGHT
+  return rows > 0 ? rows * ROW + 2 * PAD + HINT_STRIP : ROLL_HEIGHT
 }
 
 /** What the server calls the stem's instrument (as in services/transcription.py). */
@@ -78,6 +55,38 @@ export function stringNames(tuning: readonly number[]): string[] {
   const lowest = names[names.length - 1]
   if (names.length > 1 && names[0] === lowest) names[0] = names[0].toLowerCase()
   return names
+}
+
+/** Pixels a label takes: ~7 per character and a little padding. */
+function labelWidth(text: string): number {
+  return text.length * 7 + 6
+}
+
+/** What a note's label says: its fret, or its name (e.g. 'D2'). */
+export function noteLabel(note: TranscribedNote, labels: 'frets' | 'notes'): string {
+  return labels === 'notes' || note.fret === null ? pitchName(note.pitch) : String(note.fret)
+}
+
+/**
+ * Which of the notes (in time order) show their label at this zoom: a label that
+ * would overlap the previous one on its string is left out (its note still shows
+ * as a bar). Notes that start before `start` get none.
+ */
+export function fretLabels(
+  notes: readonly TranscribedNote[],
+  start: number,
+  pixelsPerSecond: number,
+  labels: 'frets' | 'notes' = 'frets',
+): boolean[] {
+  const lastRight = new Map<number, number>()
+  return notes.map((note) => {
+    if (note.string === null || note.fret === null || note.start < start) return false
+    const centre = (note.start - start) * pixelsPerSecond
+    const half = labelWidth(noteLabel(note, labels)) / 2
+    if (centre - half < (lastRight.get(note.string) ?? -Infinity) + 1) return false
+    lastRight.set(note.string, centre + half)
+    return true
+  })
 }
 
 export interface TranscribableStem {
@@ -121,6 +130,29 @@ export function defaultMethod(
   const methods = methodsFor(overview, instrument)
   const preferred = methods.find((m) => m.id === overview.defaults[instrument] && m.available)
   return (preferred ?? methods.find((m) => m.available))?.id ?? null
+}
+
+/** The tunings that apply to an instrument, as the select lists them (none without a tab). */
+export function tuningsFor(
+  overview: TranscriptionOverview,
+  instrument: TranscriptionInstrument,
+): Tuning[] {
+  return instrument === 'other' ? [] : overview.tunings
+}
+
+/** Shares of the notes the lane can keep, surest first (1: all of them). */
+export const SURE_SHARES = [1, 0.75, 0.5, 0.25, 0.1] as const
+
+/**
+ * The confidence a note needs to be among the surest `share` of `notes` (0: every note).
+ * Measured on separated guitar stems, Guitab's surest quarter is right about 3 times in 4,
+ * against 55 % for all its notes (experiments/transcription_methods/calibrate_confidence.py).
+ */
+export function confidenceThreshold(notes: readonly TranscribedNote[], share: number): number {
+  if (share >= 1 || notes.length === 0) return 0
+  const sorted = notes.map((note) => note.confidence).sort((a, b) => b - a)
+  const keep = Math.max(1, Math.round(sorted.length * share))
+  return sorted[keep - 1]
 }
 
 /** The notes sounding at some point in [start, end), in time order (`notes` sorted by start). */

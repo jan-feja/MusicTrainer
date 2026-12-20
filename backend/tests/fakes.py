@@ -245,6 +245,7 @@ class FakeTranscriber:
             method=f"fake:{request.method}",
             source=request.source,
             instrument=instrument,
+            tuning_name=request.tuning,
             tuning=[40, 45, 50, 55, 59, 64] if tab else [],
             notes=notes,
         )
@@ -312,12 +313,18 @@ def wait_for_chords(
 
 
 def wait_for_transcription(
-    client: TestClient, video_id: str, source: str, method: str, timeout: float = 5.0
+    client: TestClient,
+    video_id: str,
+    source: str,
+    method: str,
+    timeout: float = 5.0,
+    tuning: str = "standard",
 ) -> dict:
     """Poll a transcription until it is no longer queued or running; return the final state."""
+    url = f"/api/library/{video_id}/transcriptions/{source}/{method}?tuning={tuning}"
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        state = client.get(f"/api/library/{video_id}/transcriptions/{source}/{method}").json()
+        state = client.get(url).json()
         if state["status"] not in ("queued", "analyzing"):
             return state
         time.sleep(0.02)

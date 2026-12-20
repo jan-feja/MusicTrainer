@@ -153,8 +153,22 @@ Methods, to compare on your songs:
 - **MuScriptor** and **MuScriptor (whole song)**: a large model that needs a
   setup on the server (a Hugging Face login); slow without a GPU.
 
-**Guitar Pro** and **MIDI** download the notes with their bars on your beat
-grid, so fix the grid first (½× / 2×, bar starts). **Again** transcribes once
+To transcribe by ear with help, three settings narrow the tab down:
+
+- **Tuning** (guitar and bass): the tab is written in it. For a guitar tuned
+  lower (Drop D, full step down, ...), Guitab only finds the notes below
+  standard low E with the right tuning chosen. Remembered per song.
+- **Surest N %**: shows only the notes the model was surest of. On separated
+  guitar stems the surest quarter is right about 3 times in 4, all notes about
+  half the time. Quiet passages lose most notes at 25 %; start at 75 %.
+- **Frets / Notes**: write the fret or the note name (D2, A#3) on each note.
+  Note names need no tuning, so they also help to find out how the guitar is
+  tuned.
+
+Hover a note to see its pitch, string, fret and how sure the model was.
+
+**Guitar Pro** and **MIDI** download the shown notes with their bars on your
+beat grid, so fix the grid first (½× / 2×, bar starts). **Again** transcribes once
 more (needs an account). The tab is a draft to check by ear: wrong notes are
 common, especially where other instruments bleed into the stem.
 

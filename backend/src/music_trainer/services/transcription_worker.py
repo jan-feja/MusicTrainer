@@ -12,15 +12,21 @@ exit code.
    to A440 first, and the notes' times are scaled back afterwards. Without that,
    a recording a quarter tone off loses up to 3/4 of its notes (experiments on
    the branch experiment/transcription-and-sections, docs/transcription-and-sections.md).
-3. The method finds the notes (see transcription.py).
-4. Guitar and bass notes without a string get one from the fingering search.
+3. The method finds the notes (see transcription.py). Guitab knows standard tuning
+   only: for a guitar tuned lower (--tuning), the audio is raised in the same step
+   so the lowest string sounds as low E, and the pitches are moved back after.
+4. Strings and frets in the chosen tuning: Guitab's carry over when the tuning is
+   standard moved down as a whole (half / full step down, ...); in drop tunings each
+   note keeps Guitab's string where it is playable there, and the fingering search
+   places the rest. Basic Pitch's and MuScriptor's notes get theirs from the search.
 """
 
 import argparse
 import hashlib
 import sys
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -40,6 +46,7 @@ from music_trainer.services.transcription import (
     TranscriptionError,
     instrument_of,
     part_of,
+    tuning_key,
 )
 
 TUNING_TOLERANCE_CENTS = 5.0
@@ -69,8 +76,18 @@ _MUSCRIPTOR_OTHER = [
 ]  # fmt: skip
 
 Progress = Callable[[float], None]
-RawNote = tuple[float, float, int, int | None, int | None, float]
-"""(onset s, offset s, MIDI pitch, string or None, fret or None, confidence)."""
+
+
+@dataclass(frozen=True)
+class RawNote:
+    onset: float
+    offset: float
+    pitch: int
+    string: int | None = None
+    """1 = the highest string; None until a tab gives it one."""
+    fret: int | None = None
+    confidence: float = 1.0
+    string_confidence: float | None = None
 
 
 def download_model(url: str, sha256: str, target: Path) -> Path:
@@ -99,13 +116,20 @@ def download_model(url: str, sha256: str, target: Path) -> Path:
     return target
 
 
-def estimate_cents(samples: np.ndarray, sample_rate: int) -> float:
-    """How far the recording is from A440, in cents (-50..50)."""
+def estimate_cents(samples: np.ndarray, sample_rate: int, lowest_hz: float = 150.0) -> float:
+    """How far the recording is from A440, in cents (-50..50); 0 if it holds no clear pitch.
+
+    lowest_hz: the lowest frequency looked at (librosa's default 150 Hz skips a bass).
+    """
+    import warnings
+
     import librosa
 
     if len(samples) < sample_rate // 4:
         return 0.0
-    tuning = librosa.estimate_tuning(y=samples, sr=sample_rate)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # "empty frequency set": nothing to go by, 0 below
+        tuning = librosa.estimate_tuning(y=samples, sr=sample_rate, fmin=lowest_hz)
     return 0.0 if not np.isfinite(tuning) else float(tuning) * 100
 
 
@@ -118,7 +142,10 @@ def run_guitab(
     )
     model = guitab.GuitabModel(weights, device)
     notes = model.transcribe(samples, on_progress=progress)
-    return [(n.onset, n.offset, n.pitch, n.string, n.fret, n.confidence) for n in notes]
+    return [
+        RawNote(n.onset, n.offset, n.pitch, n.string, n.fret, n.confidence, n.string_confidence)
+        for n in notes
+    ]
 
 
 def run_basic_pitch(
@@ -129,7 +156,7 @@ def run_basic_pitch(
     )
     model = basic_pitch.BasicPitchModel(path)
     notes = model.transcribe(samples, _BASIC_PITCH[part], on_progress=progress)
-    return [(n.onset, n.offset, n.pitch, None, None, n.confidence) for n in notes]
+    return [RawNote(n.onset, n.offset, n.pitch, confidence=n.confidence) for n in notes]
 
 
 def run_muscriptor(
@@ -162,8 +189,40 @@ def run_muscriptor(
             start = event.start_event
             if from_mix and start.instrument not in groups:
                 continue
-            notes.append((start.start_time, event.end_time, start.pitch, None, None, 1.0))
+            notes.append(RawNote(start.start_time, event.end_time, start.pitch))
     return notes
+
+
+def in_tuning(
+    raw: list[RawNote], tuning: Sequence[int], heard_in: Sequence[int] | None = None
+) -> list[RawNote]:
+    """The notes with strings and frets in `tuning` (open strings, lowest first).
+
+    heard_in: the tuning the strings in `raw` refer to (Guitab: standard tuning moved by the
+    shift of the audio), whose open strings are as many semitones from `tuning`'s as the
+    notes' pitches. Moved as a whole, the strings and frets stay; otherwise a note keeps its
+    string where it is playable in `tuning`, and the fingering search places the rest.
+    """
+    if heard_in is not None and all(r.string is not None for r in raw):
+        offsets = {a - b for a, b in zip(heard_in, tuning, strict=True)}
+        if offsets == {0}:
+            return raw
+    plain = []
+    for r in raw:
+        preferred = None
+        if r.string is not None and r.string <= len(tuning):
+            fret = r.pitch - tuning[len(tuning) - r.string]
+            preferred = r.string if 0 <= fret <= tablature.MAX_FRET else None
+        plain.append(
+            tablature.PlainNote(
+                r.onset, r.offset, r.pitch, r.confidence, preferred, r.string_confidence
+            )
+        )
+    fingered = tablature.assign_frets(plain, tuning)
+    return [
+        RawNote(n.onset, n.offset, n.pitch, n.string, n.fret, n.confidence, n.string_confidence)
+        for n in fingered
+    ]
 
 
 def transcribe(
@@ -175,6 +234,7 @@ def transcribe(
     ffmpeg: str = "ffmpeg",
     muscriptor_model: str = "medium",
     on_progress: Progress = lambda _: None,
+    tuning_name: str = "standard",
 ) -> Transcription:
     spec = METHODS.get(method)
     if spec is None:
@@ -183,16 +243,28 @@ def transcribe(
     instrument = instrument_of(source)
     if instrument not in spec.instruments:
         raise TranscriptionError(f"{spec.name} does not transcribe {source}")
+    tuning_name = tuning_key(source, tuning_name)
+    if tuning_name not in tablature.TUNINGS:
+        raise TranscriptionError(f"Unknown tuning {tuning_name}")
+    tuning: tuple[int, ...] = ()
+    if instrument == "guitar":
+        tuning = tablature.TUNINGS[tuning_name].guitar
+    elif instrument == "bass":
+        tuning = tablature.TUNINGS[tuning_name].bass
+    # Guitab hears standard tuning: raise the audio until the lowest string sounds as low E
+    shift = tablature.GUITAR_TUNING[0] - tuning[0] if method == GUITAB else 0
+
     muscriptor = method in (MUSCRIPTOR, MUSCRIPTOR_MIX)
     sample_rate = MUSCRIPTOR_SAMPLE_RATE if muscriptor else guitab.SAMPLE_RATE
     samples = decode_audio(audio_path, sample_rate, ffmpeg)
-    cents = estimate_cents(samples, sample_rate)
-    ratio = 1.0
-    if abs(cents) >= TUNING_TOLERANCE_CENTS:
+    cents = estimate_cents(samples, sample_rate, 40.0 if part == "bass" else 150.0)
+    correction = cents if abs(cents) >= TUNING_TOLERANCE_CENTS else 0.0
+    # played at sample_rate * ratio, the recording sounds `ratio` higher (or lower);
+    # a note at t in the resampled audio is at t * ratio in the recording
+    ratio = 2 ** ((100 * shift - correction) / 1200)
+    if ratio != 1.0:
         import librosa
 
-        # played at sample_rate * ratio, the recording sounds `ratio` lower (or higher)
-        ratio = 2 ** (-cents / 1200)
         samples = librosa.resample(samples, orig_sr=sample_rate * ratio, target_sr=sample_rate)
     on_progress(0.05)
 
@@ -201,36 +273,35 @@ def transcribe(
 
     if method == GUITAB:
         raw = run_guitab(samples, models_dir, device, progress)
+        raw = [replace(r, pitch=r.pitch - shift) for r in raw]
         label = "guitab:e25"
+        heard_in: tuple[int, ...] | None = tuple(p - shift for p in tablature.GUITAR_TUNING)
     elif method == BASIC_PITCH:
         raw = run_basic_pitch(samples, part, models_dir, progress)
         label = BASIC_PITCH
+        heard_in = None
     else:
         raw = run_muscriptor(samples, part, spec.from_mix, muscriptor_model, device, progress)
         label = f"muscriptor:{muscriptor_model}"
-
-    tuning: tuple[int, ...] = ()
-    if instrument == "guitar":
-        tuning = tablature.GUITAR_TUNING
-    elif instrument == "bass":
-        tuning = tablature.BASS_TUNING
-    if tuning and any(string is None for _, _, _, string, _, _ in raw):
-        plain = [tablature.PlainNote(on, off, pitch, conf) for on, off, pitch, _, _, conf in raw]
-        fingered = tablature.assign_frets(plain, tuning)
-        raw = [(n.onset, n.offset, n.pitch, n.string, n.fret, n.confidence) for n in fingered]
+        heard_in = None
+    if tuning:
+        raw = in_tuning(raw, tuning, heard_in)
 
     notes = []
-    for onset, offset, pitch, string, fret, confidence in raw:
-        start = max(0.0, onset * ratio)
-        end = max(offset * ratio, start + 0.02)
+    for r in raw:
+        start = max(0.0, r.onset * ratio)
+        end = max(r.offset * ratio, start + 0.02)
         notes.append(
             TranscribedNote(
                 start=round(start, 4),
                 end=round(end, 4),
-                pitch=int(pitch),
-                string=string,
-                fret=fret,
-                confidence=round(min(max(float(confidence), 0.0), 1.0), 3),
+                pitch=int(r.pitch),
+                string=r.string if tuning else None,
+                fret=r.fret if tuning else None,
+                confidence=_unit(r.confidence),
+                string_confidence=None
+                if r.string_confidence is None or not tuning
+                else _unit(r.string_confidence),
             )
         )
     notes.sort(key=lambda n: (n.start, n.pitch))
@@ -240,10 +311,15 @@ def transcribe(
         source=source,
         from_mix=spec.from_mix,
         instrument=instrument,
+        tuning_name=tuning_name,
         tuning=list(tuning),
         tuning_cents=round(cents, 1),
         notes=notes,
     )
+
+
+def _unit(value: float) -> float:
+    return round(min(max(float(value), 0.0), 1.0), 3)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -255,6 +331,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--ffmpeg", default="ffmpeg")
     parser.add_argument("--muscriptor-model", default="medium")
+    parser.add_argument("--tuning", default="standard", choices=sorted(tablature.TUNINGS))
     args = parser.parse_args(argv)
 
     last = -1.0
@@ -275,6 +352,7 @@ def main(argv: list[str] | None = None) -> int:
             args.ffmpeg,
             args.muscriptor_model,
             on_progress,
+            args.tuning,
         )
     except (AudioDecodeError, TranscriptionError) as error:
         print(error, file=sys.stderr)

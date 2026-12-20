@@ -295,6 +295,7 @@ TranscriptionInstrument = Literal["guitar", "bass", "other"]
 """What a transcribed stem is played on: guitar and bass get a tab, other stems only notes."""
 
 TRANSCRIPTION_METHOD_PATTERN = r"^[a-z][a-z0-9-]{0,30}$"
+TUNING_PATTERN = r"^[a-z][a-z0-9-]{0,30}$"
 
 
 class TranscribedNote(ApiModel):
@@ -307,7 +308,10 @@ class TranscribedNote(ApiModel):
     """Guitar and bass: the string, 1 = the highest, as on a tab."""
     fret: int | None = Field(default=None, ge=0, le=30)
     confidence: float = Field(default=1.0, ge=0, le=1)
-    """How sure the model was (its onset or note probability)."""
+    """How sure the model was of the note (Guitab: its onset probability; Basic Pitch: its
+    note activation); the app can hide the less sure ones."""
+    string_confidence: float | None = Field(default=None, ge=0, le=1)
+    """Guitab: how sure it was of the string (low: another string is as likely)."""
 
 
 class Transcription(ApiModel):
@@ -320,6 +324,8 @@ class Transcription(ApiModel):
     from_mix: bool = False
     """Transcribed from the whole song; only the notes of the stem's instrument were kept."""
     instrument: TranscriptionInstrument
+    tuning_name: str = "standard"
+    """The tuning the tab is written in (see tablature.TUNINGS)."""
     tuning: list[int] = Field(default_factory=list)
     """Guitar and bass: MIDI pitches of the open strings, lowest first; empty otherwise."""
     tuning_cents: float = 0
@@ -350,7 +356,16 @@ class TranscriptionMethod(ApiModel):
 class TranscriptionResultInfo(ApiModel):
     source: str
     method: str
+    tuning: str
     status: AnalysisStatus
+
+
+class TuningInfo(ApiModel):
+    id: str
+    name: str
+    guitar: list[int]
+    """Open strings, lowest first (MIDI pitches)."""
+    bass: list[int]
 
 
 class TranscriptionOverview(ApiModel):
@@ -359,6 +374,8 @@ class TranscriptionOverview(ApiModel):
     methods: list[TranscriptionMethod]
     defaults: dict[TranscriptionInstrument, str]
     """The method chosen first for each instrument."""
+    tunings: list[TuningInfo]
+    """What guitar and bass tabs can be written in; the first is standard tuning."""
     results: list[TranscriptionResultInfo]
 
 
@@ -368,6 +385,7 @@ class TranscriptionState(ApiModel):
     video_id: str
     source: str
     method: str
+    tuning: str = "standard"
     status: AnalysisStatus
     progress: float | None = Field(default=None, ge=0, le=1)
     queue_position: int | None = Field(default=None, ge=0)

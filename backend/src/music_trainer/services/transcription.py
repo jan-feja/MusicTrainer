@@ -28,7 +28,13 @@ from typing import Literal, Protocol
 
 from pydantic import ValidationError
 
-from music_trainer.models import Transcription, TranscriptionInstrument, TranscriptionMethod
+from music_trainer.models import (
+    Transcription,
+    TranscriptionInstrument,
+    TranscriptionMethod,
+    TuningInfo,
+)
+from music_trainer.services.tablature import TUNINGS
 
 logger = logging.getLogger(__name__)
 
@@ -76,7 +82,8 @@ METHODS: dict[str, MethodSpec] = {
             GUITAB,
             "Guitab",
             "A guitar network that hears which string and fret plays each note. "
-            "Trained on solo guitar; standard tuning.",
+            "Trained on solo guitar in standard tuning; for lower tunings the audio is "
+            "raised for it.",
             ("guitar",),
             "CC BY-NC-SA 4.0 (non-commercial)",
         ),
@@ -129,6 +136,18 @@ def instrument_of(stem: str) -> TranscriptionInstrument:
     return part if part in ("guitar", "bass") else "other"
 
 
+def available_tunings() -> list[TuningInfo]:
+    return [
+        TuningInfo(id=key, name=t.name, guitar=list(t.guitar), bass=list(t.bass))
+        for key, t in TUNINGS.items()
+    ]
+
+
+def tuning_key(source: str, tuning: str) -> str:
+    """The tuning a transcription of `source` is stored under: only guitar and bass have one."""
+    return tuning if instrument_of(source) in ("guitar", "bass") else "standard"
+
+
 def _hugging_face_token() -> bool:
     """A Hugging Face login on this machine (HF_TOKEN, or `hf auth login`)."""
     try:
@@ -177,6 +196,8 @@ class TranscriptionRequest:
     method: str
     source: str
     """The stem whose notes are wanted."""
+    tuning: str = "standard"
+    """How the guitar or bass is tuned (tablature.TUNINGS); other stems ignore it."""
 
 
 class Transcriber(Protocol):
@@ -222,6 +243,7 @@ class WorkerTranscriber:
             *(sys.executable, "-m", "music_trainer.services.transcription_worker"),
             str(request.audio_path),
             *("--method", request.method, "--source", request.source),
+            *("--tuning", request.tuning),
             *("--models-dir", str(self._models_dir), "--device", self._device),
             *("--ffmpeg", self._ffmpeg, "--muscriptor-model", self._muscriptor_model),
         ]

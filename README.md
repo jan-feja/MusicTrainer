@@ -58,6 +58,7 @@ Documentation: [User Guide](docs/user-guide.md) · [Developer Guide](docs/develo
   - **tab**: a stem transcribed into notes, shown as a tab under the timeline (one line per string, fret numbers, the notes playing now lit; bass on 4 strings, other stems as a piano roll)
     - switch **Tab** on, pick the stem and the method: **Guitab** (guitar: hears strings and frets; the default), **Basic Pitch** (any pitched stem; strings from a fingering search) or **MuScriptor** (optional, gated; also on the whole song). Methods compared in [docs/transcription.md](docs/transcription.md)
     - transcribed once on the server (seconds on a CPU for Guitab and Basic Pitch), kept with the song; recordings off A440 are corrected first
+    - help with transcribing by ear: the guitar's **tuning** (standard, half / full step down, Drop D, Drop C♯, Drop C, ...), **Surest N %** to show only the notes the model is sure of, and **Notes** to write note names instead of frets
     - **Guitar Pro** (.gp5) and **MIDI** export, with the bars on your beat grid
   - volume and full screen; the video reloads by itself if the browser fails to decode it
   - keyboard shortcuts

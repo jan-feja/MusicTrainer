@@ -60,11 +60,12 @@ export function useTranscription(
   videoId: string,
   source: string | null,
   method: string | null,
+  tuning: string,
   enabled: boolean,
 ): TranscriptionJob {
   const [attempt, setAttempt] = useState({ count: 0, force: false })
   const active = enabled && source !== null && method !== null
-  const key = active ? `${videoId}:${source}:${method}:${attempt.count}` : ''
+  const key = active ? `${videoId}:${source}:${method}:${tuning}:${attempt.count}` : ''
   const [result, setResult] = useState<{ key: string; status: TranscriptionStatus } | null>(null)
 
   useEffect(() => {
@@ -78,8 +79,8 @@ export function useTranscription(
     const poll = async (first: boolean) => {
       try {
         const state = first
-          ? await api.transcribe(videoId, source, method, { force: attempt.force, signal })
-          : await api.getTranscription(videoId, source, method, signal)
+          ? await api.transcribe(videoId, source, method, { tuning, force: attempt.force, signal })
+          : await api.getTranscription(videoId, source, method, tuning, signal)
         if (state.status === 'completed' && state.transcription) {
           show({ kind: 'ready', transcription: state.transcription })
         } else if (state.status === 'failed') {
@@ -103,7 +104,7 @@ export function useTranscription(
       controller.abort()
       window.clearTimeout(timer)
     }
-  }, [videoId, source, method, active, key, attempt.force])
+  }, [videoId, source, method, tuning, active, key, attempt.force])
 
   let status: TranscriptionStatus = { kind: 'off' }
   if (active) status = result?.key === key ? result.status : { kind: 'starting' }
